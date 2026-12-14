@@ -1,9 +1,9 @@
 //go:build !darwin
 
-package main
+package wifilogin
 
 import "errors"
 
-func wifiDialer(wifiRequest) (wifiDial, error) {
+func wifiDialer(Request) (wifiDial, error) {
 	return nil, errors.New("Wi-Fi sign-in requires macOS")
 }

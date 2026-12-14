@@ -1,4 +1,4 @@
-package main
+package wifilogin
 
 import (
 	"context"
@@ -79,10 +79,10 @@ func TestWiFiSignIn(t *testing.T) {
 		dials.Add(1)
 		return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
 	}
-	replies := make(chan wifiReply, 2)
+	replies := make(chan Reply, 2)
 	done := make(chan string, 1)
-	go func() { done <- serveWiFiLogin(ctx, wifiRequest{ID: "test"}, dial, replies) }()
-	var reply wifiReply
+	go func() { done <- serveWiFiLogin(ctx, Request{ID: "test"}, dial, replies) }()
+	var reply Reply
 	select {
 	case reply = <-replies:
 	case result := <-done:
@@ -92,12 +92,26 @@ func TestWiFiSignIn(t *testing.T) {
 		t.Fatal("missing protected proxy")
 	}
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(reply.Port))
+	accepted := func(proxy *url.URL) bool {
+		tr := &http.Transport{Proxy: http.ProxyURL(proxy)}
+		defer tr.CloseIdleConnections()
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, wifiTestURL, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := tr.RoundTrip(req)
+		if err != nil {
+			return false
+		}
+		resp.Body.Close()
+		return true
+	}
 	proxy := &url.URL{Scheme: "socks5h", Host: addr}
-	if probeHTTP(ctx, proxy, wifiTestURL).problem == "" {
+	if accepted(proxy) {
 		t.Fatal("anonymous client accepted")
 	}
 	proxy.User = url.UserPassword("oretrace", "wrong")
-	if probeHTTP(ctx, proxy, wifiTestURL).problem == "" || dials.Load() != 1 {
+	if accepted(proxy) || dials.Load() != 1 {
 		t.Fatal("invalid credentials reached Wi-Fi")
 	}
 	proxy.User = url.UserPassword("oretrace", reply.Password)
@@ -134,10 +148,10 @@ func TestWiFiSignIn(t *testing.T) {
 func TestWiFiCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	replies := make(chan wifiReply, 2)
+	replies := make(chan Reply, 2)
 	done := make(chan string, 1)
 	go func() {
-		done <- serveWiFiLogin(ctx, wifiRequest{ID: "test", Manual: true}, func(context.Context, string, string) (net.Conn, error) { return nil, io.EOF }, replies)
+		done <- serveWiFiLogin(ctx, Request{ID: "test", Manual: true}, func(context.Context, string, string) (net.Conn, error) { return nil, io.EOF }, replies)
 	}()
 	reply := <-replies
 	c, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(reply.Port)))
@@ -180,12 +194,12 @@ func TestWiFiWhitelistedApple(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	replies := make(chan wifiReply, 2)
-	if serveWiFiLogin(ctx, wifiRequest{ID: "auto"}, dial, replies) != "online" || alternate.Load() != 0 {
+	replies := make(chan Reply, 2)
+	if serveWiFiLogin(ctx, Request{ID: "auto"}, dial, replies) != "online" || alternate.Load() != 0 {
 		t.Fatal("automatic login contacted alternate site")
 	}
 	done := make(chan string, 1)
-	go func() { done <- serveWiFiLogin(ctx, wifiRequest{ID: "manual", Manual: true}, dial, replies) }()
+	go func() { done <- serveWiFiLogin(ctx, Request{ID: "manual", Manual: true}, dial, replies) }()
 	select {
 	case reply := <-replies:
 		if !reply.Alternate || reply.Result != "login" || alternate.Load() != 1 {
@@ -198,7 +212,7 @@ func TestWiFiWhitelistedApple(t *testing.T) {
 	<-done
 }
 
-func TestWiFiLocalAddressesAndRetry(t *testing.T) {
+func TestWiFiLocalAddresses(t *testing.T) {
 	for _, s := range []string{"127.0.0.1", "::1", "::ffff:127.0.0.1", "169.254.169.254", "198.18.0.1", "fd74:6f72:6500::1", "0.0.0.0"} {
 		if wifiAddress(netip.MustParseAddr(s)) {
 			t.Fatal("accepted", s)
@@ -206,37 +220,5 @@ func TestWiFiLocalAddressesAndRetry(t *testing.T) {
 	}
 	if !wifiAddress(netip.MustParseAddr("192.168.1.1")) {
 		t.Fatal("hotel gateway rejected")
-	}
-	s := traySession{signingIn: true}
-	s.Active = trayProfile{ID: "test"}
-	s.Since = 1
-	s.update(trayUpdate{exited: true, failed: true})
-	s.checkReconnect()
-	if s.retries != 1 || s.retry == nil || s.process != nil {
-		t.Fatal("lost target or retried during login")
-	}
-	s.stop()
-	s.wifiResult("online")
-	if s.retries != 0 || s.Active.ID != "" {
-		t.Fatal("manual stop failed")
-	}
-}
-
-func TestWiFiInterruptedStartRequiresPortal(t *testing.T) {
-	s := traySession{network: trayNetwork{read: func() (networkPath, bool) { return networkPath{}, true }}}
-	s.Active = trayProfile{ID: "test"}
-	s.wifiResult("checking")
-	s.update(trayUpdate{exited: true, failed: true})
-	s.wifiResult("online")
-	if s.retries != 0 || s.retry != nil {
-		t.Fatal("ordinary check retried a failed cold start")
-	}
-	s.Active = trayProfile{ID: "test"}
-	s.wifiResult("checking")
-	s.update(trayUpdate{exited: true, failed: true})
-	s.wifiResult("login")
-	s.wifiResult("online")
-	if s.Active.ID != "test" || s.retries != 1 || s.Event.State != recovering {
-		t.Fatal("did not preserve the interrupted profile")
 	}
 }

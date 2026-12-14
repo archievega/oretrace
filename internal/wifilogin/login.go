@@ -1,4 +1,5 @@
-package main
+// Package wifilogin manages a short-lived sign-in session for captive portals.
+package wifilogin
 
 import (
 	"bytes"
@@ -19,14 +20,14 @@ import (
 
 // Sent only over the private menu pipes. Never include these in a tray
 // snapshot, CLI status, persisted session or a command line.
-type wifiRequest struct {
+type Request struct {
 	ID     string
 	Index  int
 	DNS    []string
 	Manual bool
 }
 
-type wifiReply struct {
+type Reply struct {
 	LoginID, Result string
 	Port            int    `json:",omitempty"`
 	Password        string `json:",omitempty"`
@@ -82,37 +83,40 @@ func wifiCheck(ctx context.Context, dial wifiDial, target string) string {
 	return "unknown"
 }
 
-type wifiLogin struct {
+type Login struct {
 	id      string
 	cancel  context.CancelFunc
-	replies chan wifiReply
+	replies <-chan Reply
 }
 
-func (l *wifiLogin) stop() {
+func (l *Login) ID() string            { return l.id }
+func (l *Login) Replies() <-chan Reply { return l.replies }
+
+func (l *Login) Stop() {
 	if l.cancel != nil {
 		l.cancel()
 	}
-	*l = wifiLogin{}
+	*l = Login{}
 }
 
-func (l *wifiLogin) start(parent context.Context, r wifiRequest) {
-	l.stop()
+func (l *Login) Start(parent context.Context, r Request) {
+	l.Stop()
 	ctx, cancel := context.WithTimeout(parent, 10*time.Minute)
-	replies := make(chan wifiReply, 2)
-	*l = wifiLogin{id: r.ID, cancel: cancel, replies: replies}
+	replies := make(chan Reply, 2)
+	*l = Login{id: r.ID, cancel: cancel, replies: replies}
 	go func() {
 		defer cancel()
 		dial, err := wifiDialer(r)
 		if err != nil {
-			replies <- wifiReply{LoginID: r.ID, Result: "unknown"}
+			replies <- Reply{LoginID: r.ID, Result: "unknown"}
 			return
 		}
 		result := serveWiFiLogin(ctx, r, dial, replies)
-		replies <- wifiReply{LoginID: r.ID, Result: result}
+		replies <- Reply{LoginID: r.ID, Result: result}
 	}()
 }
 
-func serveWiFiLogin(ctx context.Context, r wifiRequest, dial wifiDial, replies chan<- wifiReply) string {
+func serveWiFiLogin(ctx context.Context, r Request, dial wifiDial, replies chan<- Reply) string {
 	target := wifiTestURL
 	result := wifiCheck(ctx, dial, target)
 	// Some venues allow Apple's check before sign-in. Only an explicit
@@ -155,8 +159,16 @@ func serveWiFiLogin(ctx context.Context, r wifiRequest, dial wifiDial, replies c
 			}
 		}
 	})
-	replies <- wifiReply{LoginID: r.ID, Result: "login", Port: ln.Addr().(*net.TCPAddr).Port, Password: password, Alternate: target == wifiAlternateURL}
-	for waitForRetry(ctx, 4*time.Second) {
+	replies <- Reply{LoginID: r.ID, Result: "login", Port: ln.Addr().(*net.TCPAddr).Port, Password: password, Alternate: target == wifiAlternateURL}
+	for ctx.Err() == nil {
+		select {
+		case <-ctx.Done():
+			return "closed"
+		case <-time.After(4 * time.Second):
+		}
+		if ctx.Err() != nil {
+			break
+		}
 		if wifiCheck(ctx, dial, target) == "online" {
 			return "online"
 		}

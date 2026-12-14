@@ -1,4 +1,4 @@
-package main
+package wifilogin
 
 import (
 	"context"
@@ -15,7 +15,7 @@ import (
 
 // The Wi-Fi service supplies both the interface and its own DNS servers.
 // Never use the supplemental TUN resolver to find a hotel's local login host.
-func wifiDialer(r wifiRequest) (wifiDial, error) {
+func wifiDialer(r Request) (wifiDial, error) {
 	iface, err := net.InterfaceByIndex(r.Index)
 	if err != nil || !strings.HasPrefix(iface.Name, "en") || iface.Flags&net.FlagUp == 0 {
 		return nil, errors.New("Wi-Fi unavailable")

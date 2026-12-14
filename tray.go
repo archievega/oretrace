@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"oretrace/internal/library"
+	"oretrace/internal/wifilogin"
 )
 
 type trayRequest struct {
@@ -202,7 +203,7 @@ func serveTray(ctx context.Context, socket, exe, directory, xray string) error {
 type trayMenuCommand struct {
 	Action, ID string
 	Minutes    int
-	WiFi       *wifiRequest
+	WiFi       *wifilogin.Request
 	Policy     *splitPolicy
 	Revision   string
 }
@@ -275,8 +276,8 @@ func trayLoop(ctx context.Context, listener net.Listener, directory, client stri
 	library.load(directory)
 	var resumeTimer pauseTimer
 	defer resumeTimer.stop()
-	var login wifiLogin
-	defer login.stop()
+	var login wifilogin.Login
+	defer login.Stop()
 	publish := func(action string, includeLibrary bool) {
 		msg := s.menuMessage(action)
 		if includeLibrary {
@@ -296,13 +297,13 @@ func trayLoop(ctx context.Context, listener net.Listener, directory, client stri
 			s.checkReconnect()
 		case <-network.signals:
 			s.checkReconnect()
-			if s.process != nil || s.retries > 0 || login.id != "" {
-				menu.send(wifiReply{Result: "network"})
+			if s.process != nil || s.retries > 0 || login.ID() != "" {
+				menu.send(wifilogin.Reply{Result: "network"})
 			}
-		case result := <-login.replies:
+		case result := <-login.Replies():
 			s.wifiResult(result.Result)
 			if result.Result != "login" {
-				login.stop()
+				login.Stop()
 			}
 			menu.send(result)
 		case <-resumeTimer.tick:
@@ -321,7 +322,7 @@ func trayLoop(ctx context.Context, listener net.Listener, directory, client stri
 			if !ok {
 				menu.stop()
 				menu.scheduleRestart()
-				login.stop()
+				login.Stop()
 				s.wifiResult("closed")
 				// Only the Swift menu observes wake notifications.
 				s.wake()
@@ -339,11 +340,11 @@ func trayLoop(ctx context.Context, listener net.Listener, directory, client stri
 			case "wifi":
 				if command.WiFi != nil && command.WiFi.ID != "" && !s.sleeping {
 					s.wifiResult("checking")
-					login.start(ctx, *command.WiFi)
+					login.Start(ctx, *command.WiFi)
 				}
 			case "wifi-stop":
-				if command.ID == login.id {
-					login.stop()
+				if command.ID == login.ID() {
+					login.Stop()
 					s.wifiResult("closed")
 				}
 			case "quit":
@@ -367,7 +368,7 @@ func trayLoop(ctx context.Context, listener net.Listener, directory, client stri
 					s.resume()
 				}
 			case "sleep":
-				login.stop()
+				login.Stop()
 				s.wifiResult("closed")
 				s.sleeping = true
 				s.retry = nil
