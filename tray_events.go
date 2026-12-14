@@ -126,16 +126,17 @@ func readTrayEvents(stdout, stderr io.Reader, updates chan<- trayUpdate) {
 	supported := false
 	scanEventLines(stdout, func(line []byte) {
 		if !typed.Load() {
-			if strings.HasPrefix(string(line), "oretrace-events/") {
+			if strings.HasPrefix(string(line), ipc.Prefix) {
 				typed.Store(true)
 				supported = string(line) == ipc.Header
 			}
 			return
 		}
-		if supported {
-			if ev, ok := ipc.Decode(line); ok {
-				updates <- trayUpdate{event: displayEvent(ev)}
-			}
+		if !supported {
+			return
+		}
+		if ev, ok := ipc.Decode(line); ok {
+			updates <- trayUpdate{event: displayEvent(ev)}
 		}
 	})
 	<-done

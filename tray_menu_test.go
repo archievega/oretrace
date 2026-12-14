@@ -37,8 +37,10 @@ func TestTrayMenuRestartKeepsVerifiedSession(t *testing.T) {
 	if err = os.WriteFile(client, []byte(`#!/bin/sh
 trap 'echo stopped >> "$2/events"; exit 0' INT
 echo "$5" >> "$2/events"
-echo 'fixture' >&2
-echo 'TUN verified' >&2
+[ "$ORETRACE_TRAY_EVENTS" = 1 ] || exit 3
+echo 'diagnostic before event header' >&2
+echo 'oretrace-events/1'
+echo '{"kind":"online","latencyMs":37}'
 while true; do sleep 0.05; done
 `), 0700); err != nil {
 		t.Fatal(err)
@@ -91,7 +93,7 @@ fi
 		return msg
 	}
 	first, second := read("first"), read("second")
-	if !second.Verified || !second.Running || second.Since == 0 || first.Since != second.Since || second.ID != id ||
+	if second.Detail != "37 ms" || !second.Verified || !second.Running || second.Since == 0 || first.Since != second.Since || second.ID != id ||
 		second.Library == nil || len(second.Library.Servers) != 1 || second.Library.Servers[0].ID != id {
 		t.Fatalf("menu did not recover: %+v", second)
 	}

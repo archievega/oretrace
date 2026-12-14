@@ -23,8 +23,14 @@ func decodeUpdates(t *testing.T, data, diag string) []sessionEvent {
 
 func TestTrayEventCompatibility(t *testing.T) {
 	const id = "1234567890abcdef"
-	input := []sessionEvent{{starting, tunResolve}, {checking, ""}, {online, "0 ms"}, {tunSwitchReady, ""}, {tunSwitched, id}, {online, "HTTP 204 · 57 ms"}, {tunSwitchFailed, id}, {failed, "secret"}}
-	want := []sessionEvent{{tunStarting, tunResolve}, {tunChecking, ""}, {online, "0 ms"}, {tunSwitchReady, ""}, {tunSwitched, id}, {online, "57 ms"}, {tunSwitchFailed, id}, {failed, ""}}
+	input := []sessionEvent{
+		{starting, tunResolve}, {checking, ""}, {online, "0 ms"}, {tunSwitchReady, ""},
+		{tunSwitched, id}, {online, "HTTP 204 · 57 ms"}, {tunSwitchFailed, id}, {failed, "secret"},
+	}
+	want := []sessionEvent{
+		{tunStarting, tunResolve}, {tunChecking, ""}, {online, "0 ms"}, {tunSwitchReady, ""},
+		{tunSwitched, id}, {online, "57 ms"}, {tunSwitchFailed, id}, {failed, ""},
+	}
 	for _, typed := range []bool{false, true} {
 		var out, diag bytes.Buffer
 		report, err := connectReporter(runOptions{tun: true}, profile{Name: "secret", Endpoint: "secret"}, &out, &diag, typed)
@@ -47,6 +53,7 @@ func TestTrayEventCompatibility(t *testing.T) {
 		}
 	}
 }
+
 func TestTrayEventRejectsDiagnostics(t *testing.T) {
 	for _, header := range []string{ipc.Header, "oretrace-events/99"} {
 		data := header + "\nTUN verified — 33 ms\n" + strings.Join([]string{

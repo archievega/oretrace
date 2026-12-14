@@ -11,7 +11,8 @@ import (
 const (
 	Env     = "ORETRACE_TRAY_EVENTS"
 	Version = "1"
-	Header  = "oretrace-events/1"
+	Prefix  = "oretrace-events/"
+	Header  = Prefix + Version
 )
 
 type Kind string
