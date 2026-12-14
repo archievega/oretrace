@@ -22,6 +22,7 @@ import (
 	"text/tabwriter"
 
 	"oretrace/geo"
+	"oretrace/internal/ipc"
 )
 
 const version = "0.1.0-dev"
@@ -229,7 +230,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		}
 		return doctor(cfg, *configDir, stdout)
 	case "connect":
-		return connectCommand(ctx, cfg, *configDir, args, stderr)
+		return connectCommand(ctx, cfg, *configDir, args, stdin, stdout, stderr)
 	}
 	profiles, err := loadProfiles(*configDir)
 	if err != nil {
@@ -263,14 +264,14 @@ func readSwitchIDs(ctx context.Context, in io.Reader, requests chan<- profile, c
 	}
 }
 
-func connectCommand(ctx context.Context, cfg settings, directory string, args []string, stderr io.Writer) error {
-	if cfg.tun && os.Getenv("ORETRACE_TRAY_SWITCH") == "1" {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithCancel(ctx)
-		defer cancel()
+func connectCommand(ctx context.Context, cfg settings, directory string, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	tray := cfg.tun && os.Getenv("ORETRACE_TRAY_SWITCH") == "1"
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	if tray {
 		requests := make(chan profile, 1)
 		cfg.tunSwitch = requests
-		go readSwitchIDs(ctx, os.Stdin, requests, cancel)
+		go readSwitchIDs(ctx, stdin, requests, cancel)
 	}
 	if cfg.tun && os.Getenv("ORETRACE_REQUIRE_HELPER") == "1" {
 		cfg.requireOwner = true
@@ -279,7 +280,10 @@ func connectCommand(ctx context.Context, cfg settings, directory string, args []
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(stderr, "%s · %s\n", p.Name, p.Endpoint)
+	report, err := connectReporter(cfg, p, stdout, stderr, tray && os.Getenv(ipc.Env) == ipc.Version)
+	if err != nil {
+		return err
+	}
 	remembered := false
 	return runSession(ctx, cfg, p, func(event sessionEvent) {
 		if event.State == tunSwitched {
@@ -288,10 +292,9 @@ func connectCommand(ctx context.Context, cfg settings, directory string, args []
 				remembered = false
 			}
 		}
-		if event.Detail == "" {
-			fmt.Fprintln(stderr, cfg.sessionLabel(event.State))
-		} else {
-			fmt.Fprintf(stderr, "%s — %s\n", cfg.sessionLabel(event.State), event.Detail)
+		if report(event) != nil {
+			cancel()
+			return
 		}
 		if event.State == online && !remembered {
 			remembered = true

@@ -1,13 +1,13 @@
 package main
 
 import (
-	"bufio"
 	"io"
 	"os"
 	"os/exec"
-	"strings"
 	"syscall"
 	"time"
+
+	"oretrace/internal/ipc"
 )
 
 // Only expose the display fields. Profiles can contain credentials and entire
@@ -105,7 +105,7 @@ func (s *traySession) connect(id string) {
 func (s *traySession) launch(target trayProfile) {
 	s.interruptedStart = trayProfile{}
 	cmd := exec.Command(s.client, "--config-dir", s.directory, "--tun", "connect", target.ID)
-	cmd.Env = append(os.Environ(), "ORETRACE_TRAY_SWITCH=1")
+	cmd.Env = append(os.Environ(), "ORETRACE_TRAY_SWITCH=1", ipc.Env+"="+ipc.Version)
 	if s.retries > 0 {
 		cmd.Env = append(cmd.Env, "ORETRACE_REQUIRE_HELPER=1")
 	}
@@ -115,11 +115,14 @@ func (s *traySession) launch(target trayProfile) {
 		s.Event = sessionEvent{failed, "Could not open client control pipe"}
 		return
 	}
-	stderr, err := cmd.StderrPipe()
+	// One pipe preserves order and avoids a second reader during a rolling
+	// upgrade. Only the legacy CLI writes its event stream to stderr.
+	output, err := cmd.StdoutPipe()
+	cmd.Stderr = cmd.Stdout
 	if err != nil || cmd.Start() != nil {
 		control.Close()
-		if stderr != nil {
-			stderr.Close()
+		if output != nil {
+			output.Close()
 		}
 		s.stop()
 		s.Event = sessionEvent{failed, "Could not start the installed Oretrace client"}
@@ -129,7 +132,7 @@ func (s *traySession) launch(target trayProfile) {
 	s.control, s.canSwitch = control, false
 	s.Since = 0
 	s.Event = sessionEvent{State: tunStarting}
-	go observeTrayCLI(cmd, stderr, s.updates)
+	go observeTrayCLI(cmd, output, s.updates)
 }
 
 // Keep the verified target while the CLI is gone. A replacement must pass
@@ -211,35 +214,8 @@ func (s *traySession) reconnect(checkHelper func() (bool, error)) {
 	s.launch(target)
 }
 
-func observeTrayCLI(cmd *exec.Cmd, stderr io.Reader, updates chan<- trayUpdate) {
-	scan := bufio.NewScanner(stderr)
-	scan.Scan() // profile name and endpoint, never a status
-	for scan.Scan() {
-		label, detail, _ := strings.Cut(scan.Text(), " — ")
-		state := sessionState(label)
-		switch state {
-		case tunSwitchReady, tunSwitched, tunSwitchFailed:
-			updates <- trayUpdate{event: sessionEvent{state, detail}}
-			continue
-		case tunReady:
-			state = online
-		case tunStarting, tunChecking, recovering, degraded, unreachable, failed:
-		default:
-			continue
-		}
-		switch detail {
-		case tunResolve, tunService, tunPrompt, tunPreflight, tunDNSCheck, tunActivate, tunBypass, tunDNSFailure, tunReset, tunTimeout:
-		default:
-			detail = probeLatency(detail)
-			if state != online {
-				detail = ""
-			}
-		}
-		updates <- trayUpdate{event: sessionEvent{state, detail}}
-	}
-	if scan.Err() != nil {
-		_, _ = io.Copy(io.Discard, stderr)
-	}
+func observeTrayCLI(cmd *exec.Cmd, output io.Reader, updates chan<- trayUpdate) {
+	readTrayEvents(output, updates)
 	err := cmd.Wait()
 	// An immediate D may arrive before the child has registered its signal handler.
 	if exit, ok := err.(*exec.ExitError); ok {

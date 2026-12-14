@@ -288,18 +288,25 @@ func (result httpProbeResult) event() sessionEvent {
 // Older pinned TUN owners and CLI builds include the HTTP status. Only
 // forward a canonical latency from either format to the interface.
 func probeLatency(detail string) string {
+	if ms := probeMilliseconds(detail); ms != nil {
+		return fmt.Sprintf("%d ms", *ms)
+	}
+	return ""
+}
+
+func probeMilliseconds(detail string) *int {
 	var ms int
 	if _, err := fmt.Sscanf(detail, "%d ms", &ms); err != nil || fmt.Sprintf("%d ms", ms) != detail {
 		var code int
 		if _, err := fmt.Sscanf(detail, "HTTP %d · %d ms", &code, &ms); err != nil ||
 			code < 100 || code > 599 || fmt.Sprintf("HTTP %d · %d ms", code, ms) != detail {
-			return ""
+			return nil
 		}
 	}
 	if ms < 0 || ms > 600000 {
-		return ""
+		return nil
 	}
-	return fmt.Sprintf("%d ms", ms)
+	return &ms
 }
 
 type httpProbeResult struct {
