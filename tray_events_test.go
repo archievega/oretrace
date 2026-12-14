@@ -9,10 +9,10 @@ import (
 	"oretrace/internal/ipc"
 )
 
-func decodeUpdates(t *testing.T, data string) []sessionEvent {
+func decodeUpdates(t *testing.T, data, diag string) []sessionEvent {
 	t.Helper()
-	ch := make(chan trayUpdate, strings.Count(data, "\n")+1)
-	readTrayEvents(strings.NewReader(data), ch)
+	ch := make(chan trayUpdate, strings.Count(data+diag, "\n")+1)
+	readTrayEvents(strings.NewReader(data), strings.NewReader(diag), ch)
 	close(ch)
 	var got []sessionEvent
 	for u := range ch {
@@ -42,7 +42,7 @@ func TestTrayEventCompatibility(t *testing.T) {
 		if !typed && (out.Len() != 0 || !strings.HasPrefix(diag.String(), "secret · secret\n") || !strings.Contains(diag.String(), "TUN verified — 0 ms\n")) {
 			t.Fatal("changed CLI output")
 		}
-		if got := decodeUpdates(t, out.String()+diag.String()); !reflect.DeepEqual(got, want) {
+		if got := decodeUpdates(t, out.String(), diag.String()); !reflect.DeepEqual(got, want) {
 			t.Fatalf("typed=%v got %+v", typed, got)
 		}
 	}
@@ -52,7 +52,7 @@ func TestTrayEventRejectsDiagnostics(t *testing.T) {
 		data := header + "\nTUN verified — 33 ms\n" + strings.Join([]string{
 			"{\"kind\":\"online\",\"latencyMs\":-1}", "{\"kind\":\"switched\",\"profileId\":\"secret\"}",
 			"{\"kind\":\"online\",\"reason\":\"secret\"}", "{\"kind\":\"future\"}", "{\"kind\":\"online\",\"latencyMs\":5}", "{\"kind\":\"online\"}"}, "\n")
-		got := decodeUpdates(t, data)
+		got := decodeUpdates(t, data, "warning\n"+strings.Repeat("x", 70000)+"\n")
 		if header == ipc.Header {
 			if !reflect.DeepEqual(got, []sessionEvent{{online, "5 ms"}, {online, ""}}) {
 				t.Fatalf("events %+v", got)
@@ -60,5 +60,12 @@ func TestTrayEventRejectsDiagnostics(t *testing.T) {
 		} else if len(got) != 0 {
 			t.Fatal("unknown protocol accepted")
 		}
+	}
+}
+
+func TestTrayLegacyDiagnostics(t *testing.T) {
+	got := decodeUpdates(t, "", "banner\nSOCKS5 verified — 7 ms\n"+strings.Repeat("x", 70000)+"\nTUN verified — 8 ms\n")
+	if !reflect.DeepEqual(got, []sessionEvent{{online, "8 ms"}}) {
+		t.Fatal(got)
 	}
 }

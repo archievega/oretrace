@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -55,4 +56,30 @@ func TestTrayDisconnectReserved(t *testing.T) {
 	if len(q) != 1 || (<-q).Action != "disconnect" {
 		t.Fatal("lost disconnect")
 	}
+}
+
+func TestTrayDetachDrainsDisconnect(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a, b := net.Pipe()
+		defer a.Close()
+		defer b.Close()
+		var m tuiModel
+		m.tray = &trayView{Conn: a}
+		stop := m.tray.startSender()
+		m.request(trayRequest{Action: "connect", ID: "fi"})
+		m.request(trayRequest{Action: "disconnect"})
+		go func() {
+			dec := json.NewDecoder(b)
+			for _, want := range []string{"connect", "disconnect"} {
+				time.Sleep(650 * time.Millisecond)
+				var r trayRequest
+				if err := dec.Decode(&r); err != nil || r.Action != want {
+					t.Errorf("want %s, got %+v: %v", want, r, err)
+					return
+				}
+			}
+		}()
+		stop()
+		synctest.Wait()
+	})
 }

@@ -116,14 +116,18 @@ func (s *traySession) launch(target trayProfile) {
 		s.Event = sessionEvent{failed, "Could not open client control pipe"}
 		return
 	}
-	// One pipe preserves order and avoids a second reader during a rolling
-	// upgrade. Only the legacy CLI writes its event stream to stderr.
 	output, err := cmd.StdoutPipe()
-	cmd.Stderr = cmd.Stdout
+	var diagnostics io.ReadCloser
+	if err == nil {
+		diagnostics, err = cmd.StderrPipe()
+	}
 	if err != nil || cmd.Start() != nil {
 		control.Close()
 		if output != nil {
 			output.Close()
+		}
+		if diagnostics != nil {
+			diagnostics.Close()
 		}
 		s.stop()
 		s.Event = sessionEvent{failed, "Could not start the installed Oretrace client"}
@@ -133,7 +137,7 @@ func (s *traySession) launch(target trayProfile) {
 	s.control, s.canSwitch = control, false
 	s.Since = 0
 	s.Event = sessionEvent{State: tunStarting}
-	go observeTrayCLI(cmd, output, s.updates)
+	go observeTrayCLI(cmd, output, diagnostics, s.updates)
 }
 
 // Keep the verified target while the CLI is gone. A replacement must pass
@@ -215,8 +219,8 @@ func (s *traySession) reconnect(checkHelper func() (bool, error)) {
 	s.launch(target)
 }
 
-func observeTrayCLI(cmd *exec.Cmd, output io.Reader, updates chan<- trayUpdate) {
-	readTrayEvents(output, updates)
+func observeTrayCLI(cmd *exec.Cmd, output, diagnostics io.Reader, updates chan<- trayUpdate) {
+	readTrayEvents(output, diagnostics, updates)
 	err := cmd.Wait()
 	// An immediate D may arrive before the child has registered its signal handler.
 	if exit, ok := err.(*exec.ExitError); ok {

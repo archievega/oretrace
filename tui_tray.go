@@ -1,10 +1,6 @@
 package main
 
-import (
-	"time"
-
-	tea "charm.land/bubbletea/v2"
-)
+import tea "charm.land/bubbletea/v2"
 
 type trayClosed struct{}
 
@@ -35,18 +31,17 @@ func (v *trayView) startSender() func() {
 	}()
 	return func() {
 		close(v.requests)
-		// Drain accepted commands on detach, bounded even if the peer stalls.
-		timer := time.AfterFunc(time.Second, func() { _ = v.Close() })
+		// Each send has its own deadline. A shorter aggregate deadline
+		// could drop the last disconnect after a slow connect.
 		<-done
-		timer.Stop()
 	}
 }
 
-func (m *tuiModel) request(req trayRequest) tea.Cmd {
+func (m *tuiModel) request(req trayRequest) {
 	q := m.tray.requests
 	if req.Action != "disconnect" && len(q) >= trayQueueSize {
 		m.switchNote = "Menu bar busy · try again"
-		return nil
+		return
 	}
 	select {
 	case q <- req:
@@ -55,7 +50,6 @@ func (m *tuiModel) request(req trayRequest) tea.Cmd {
 		// The only request that can fill the reserved slot is a disconnect.
 		// A repeated disconnect has the same effect.
 	}
-	return nil
 }
 
 func (m tuiModel) hasSession() bool {

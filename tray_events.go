@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync/atomic"
 
 	"oretrace/internal/ipc"
 )
@@ -70,41 +71,74 @@ func displayEvent(msg ipc.Event) sessionEvent {
 	return sessionEvent{state, detail}
 }
 
-// A new tray opts in to v1. Older installed clients ignore the environment
-// flag and send their profile banner followed by display text on stderr.
-// Select the decoder once. A diagnostic can never become a v1 event.
-func readTrayEvents(input io.Reader, updates chan<- trayUpdate) {
-	scan := bufio.NewScanner(input)
-	if !scan.Scan() {
-		_, _ = io.Copy(io.Discard, input)
-		return
-	}
-	header := scan.Text()
-	structured := header == ipc.Header
-	if !structured && strings.HasPrefix(header, "oretrace-events/") && !strings.Contains(header, " · ") {
-		_, _ = io.Copy(io.Discard, input)
-		return
-	}
-	for scan.Scan() {
-		var ev ipc.Event
-		var ok bool
-		if structured {
-			ev, ok = ipc.Decode(scan.Bytes())
-		} else {
-			label, detail, _ := strings.Cut(scan.Text(), " — ")
-			state := sessionState(label)
-			if state == tunReady {
-				state = online
+// Read each stream until EOF before Wait. A long diagnostic must never
+// truncate the event stream, even when an older client writes to stderr.
+func scanEventLines(input io.Reader, consume func([]byte)) {
+	r := bufio.NewReaderSize(input, 64<<10)
+	for {
+		line, err := r.ReadSlice('\n')
+		if err == bufio.ErrBufferFull {
+			for err == bufio.ErrBufferFull {
+				_, err = r.ReadSlice('\n')
 			}
-			ev, ok = wireEvent(sessionEvent{state, detail})
+		} else if len(line) > 0 {
+			if line[len(line)-1] == '\n' {
+				line = line[:len(line)-1]
+			}
+			consume(line)
 		}
-		if ok {
-			updates <- trayUpdate{event: displayEvent(ev)}
+		if err != nil {
+			return
 		}
 	}
-	if scan.Err() != nil {
-		_, _ = io.Copy(io.Discard, input)
-	}
+}
+
+// Only pre-v1 clients write events to stderr. Keep it separate so a
+// diagnostic at process startup cannot obscure the protocol header.
+func readTrayEvents(stdout, stderr io.Reader, updates chan<- trayUpdate) {
+	var typed atomic.Bool
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		banner := true
+		scanEventLines(stderr, func(line []byte) {
+			if typed.Load() {
+				return
+			}
+			if banner {
+				banner = false
+				return
+			}
+			label, detail, _ := strings.Cut(string(line), " — ")
+			state := sessionState(label)
+			switch state {
+			case tunReady:
+				state = online
+			case tunStarting, tunChecking, recovering, degraded, unreachable, failed, tunSwitchReady, tunSwitched, tunSwitchFailed:
+			default:
+				return
+			}
+			if ev, ok := wireEvent(sessionEvent{state, detail}); ok {
+				updates <- trayUpdate{event: displayEvent(ev)}
+			}
+		})
+	}()
+	supported := false
+	scanEventLines(stdout, func(line []byte) {
+		if !typed.Load() {
+			if strings.HasPrefix(string(line), "oretrace-events/") {
+				typed.Store(true)
+				supported = string(line) == ipc.Header
+			}
+			return
+		}
+		if supported {
+			if ev, ok := ipc.Decode(line); ok {
+				updates <- trayUpdate{event: displayEvent(ev)}
+			}
+		}
+	})
+	<-done
 }
 
 // The ordinary CLI still prints the same messages on stderr. A tray-owned

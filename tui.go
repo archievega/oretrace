@@ -197,7 +197,8 @@ func (m *tuiModel) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return m.refreshSelectedCollection()
 	case "d":
 		if m.tray != nil {
-			return m.request(trayRequest{Action: "disconnect"})
+			m.request(trayRequest{Action: "disconnect"})
+			return nil
 		}
 		m.disconnect()
 	case "enter":
@@ -228,7 +229,8 @@ func (m *tuiModel) connectSelection() tea.Cmd {
 	m.home = true
 	m.clearProfileFilter()
 	if m.tray != nil {
-		return m.request(trayRequest{Action: "connect", ID: target.ID})
+		m.request(trayRequest{Action: "connect", ID: target.ID})
+		return nil
 	}
 	if m.cancel == nil {
 		return m.start(target)
