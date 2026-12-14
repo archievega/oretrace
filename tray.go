@@ -126,6 +126,9 @@ type trayInput struct {
 }
 
 func readTrayClient(ctx context.Context, c net.Conn, requests chan<- trayInput) {
+	stop := context.AfterFunc(ctx, func() { c.Close() })
+	defer stop()
+	defer c.Close()
 	send := func(req trayRequest) bool {
 		select {
 		case requests <- trayInput{req, c}:
@@ -186,41 +189,14 @@ func serveTray(ctx context.Context, socket, exe, directory, xray string) error {
 	if info, err := os.Stat(client); err != nil || !info.Mode().IsRegular() || info.Mode()&0111 == 0 {
 		return errors.New("missing installed Oretrace client")
 	}
-	menu := exec.Command(filepath.Join(filepath.Dir(exe), "oretrace-menu"), exe, directory, xray)
-	stdin, err := menu.StdinPipe()
-	if err != nil {
+	menu := &trayMenu{path: filepath.Join(filepath.Dir(exe), "oretrace-menu"), args: []string{exe, directory, xray}}
+	if err = menu.start(ctx); err != nil {
 		return err
 	}
-	defer stdin.Close()
-	stdout, err := menu.StdoutPipe()
-	if err != nil {
-		return err
-	}
-	if err = menu.Start(); err != nil {
-		return err
-	}
-	commands := make(chan trayMenuCommand, 4)
-	go func() {
-		scanner := bufio.NewScanner(stdout)
-		// A full custom policy may exceed Scanner's default 64 KiB.
-		scanner.Buffer(make([]byte, 4096), 2<<20)
-		for scanner.Scan() {
-			var request trayMenuCommand
-			if json.Unmarshal(scanner.Bytes(), &request) == nil {
-				select {
-				case commands <- request:
-				case <-ctx.Done():
-					return
-				}
-			}
-		}
-		_ = menu.Wait()
-		close(commands)
-	}()
 	signals, unsubscribe := subscribeConnectionChanges()
 	defer unsubscribe()
 	network := trayNetwork{signals: signals, read: newNetworkPathReader(), helper: serviceInstalled}
-	return trayLoop(ctx, listener, directory, client, commands, stdin, time.Now, network)
+	return trayLoop(ctx, listener, directory, client, menu, time.Now, network)
 }
 
 type trayMenuCommand struct {
@@ -277,9 +253,10 @@ func (p *pauseTimer) sync(s *traySession, now func() time.Time) {
 	}
 }
 
-func trayLoop(ctx context.Context, listener net.Listener, directory, client string, commands <-chan trayMenuCommand, menu io.Writer, now func() time.Time, network trayNetwork) error {
+func trayLoop(ctx context.Context, listener net.Listener, directory, client string, menu *trayMenu, now func() time.Time, network trayNetwork) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	defer menu.stop()
 	requests := make(chan trayInput)
 	go func() {
 		for {
@@ -294,19 +271,7 @@ func trayLoop(ctx context.Context, listener net.Listener, directory, client stri
 	var library trayLibrary
 	s := traySession{directory: directory, client: client, updates: make(chan trayUpdate, 8), network: network, library: &library}
 	s.Event.State = offline
-	views := map[net.Conn]bool{}
-	defer func() {
-		for c := range views {
-			c.Close()
-		}
-	}()
-	reply := func(c net.Conn) {
-		_ = c.SetWriteDeadline(time.Now().Add(250 * time.Millisecond))
-		if json.NewEncoder(c).Encode(s.traySnapshot) != nil {
-			delete(views, c)
-			c.Close()
-		}
-	}
+	views := trayViews{}
 	library.load(directory)
 	var resumeTimer pauseTimer
 	defer resumeTimer.stop()
@@ -317,9 +282,7 @@ func trayLoop(ctx context.Context, listener net.Listener, directory, client stri
 		if includeLibrary {
 			msg.Library = &library
 		}
-		if json.NewEncoder(menu).Encode(msg) != nil {
-			cancel()
-		}
+		menu.publish(msg, action)
 	}
 	publish("", true)
 	for {
@@ -334,41 +297,45 @@ func trayLoop(ctx context.Context, listener net.Listener, directory, client stri
 		case <-network.signals:
 			s.checkReconnect()
 			if s.process != nil || s.retries > 0 || login.id != "" {
-				if json.NewEncoder(menu).Encode(wifiReply{Result: "network"}) != nil {
-					quit = true
-				}
+				menu.send(wifiReply{Result: "network"})
 			}
 		case result := <-login.replies:
 			s.wifiResult(result.Result)
 			if result.Result != "login" {
 				login.stop()
 			}
-			if json.NewEncoder(menu).Encode(result) != nil {
-				quit = true
-			}
+			menu.send(result)
 		case <-resumeTimer.tick:
 			resumeTimer.stop()
 			if now().Unix() >= s.ResumeAt {
 				s.resume()
 			}
-		case command, ok := <-commands:
+		case <-menu.retry:
+			menu.retry = nil
+			if err := menu.start(ctx); err != nil {
+				menu.scheduleRestart()
+				continue
+			}
+			publish(menu.pending, true)
+		case command, ok := <-menu.commands:
 			if !ok {
-				quit = true
+				menu.stop()
+				menu.scheduleRestart()
+				login.stop()
+				s.wifiResult("closed")
+				// Only the Swift menu observes wake notifications.
+				s.wake()
 				break
 			}
 			switch command.Action {
 			case "split-read", "split-save":
 				if command.Action == "split-save" {
 					if err := checkSplitSupport(ctx, client); err != nil {
-						if json.NewEncoder(menu).Encode(splitReply{SplitID: command.ID, ProblemText: err.Error()}) != nil {
-							quit = true
-						}
+						menu.send(splitReply{SplitID: command.ID, ProblemText: err.Error()})
 						break
 					}
 				}
-				if err := replySplit(ctx, directory, command, menu); err != nil {
-					quit = true
-				}
+				_ = replySplit(ctx, directory, command, menu)
 			case "wifi":
 				if command.WiFi != nil && command.WiFi.ID != "" && !s.sleeping {
 					s.wifiResult("checking")
@@ -413,24 +380,29 @@ func trayLoop(ctx context.Context, listener net.Listener, directory, client stri
 		case r := <-requests:
 			switch r.Action {
 			case "detach":
-				delete(views, r.conn)
-				r.conn.Close()
+				views.detach(r.conn)
 				continue
 			case "attach":
-				views[r.conn] = true
-				reply(r.conn)
+				views.attach(ctx, r.conn, s.traySnapshot)
 				continue
 			case "connect":
 				s.connect(r.ID)
 			case "disconnect":
 				s.stop()
 			case "open", "panel":
-				publish(r.Action, false)
+				if menu.commands == nil {
+					menu.pending = r.Action
+					if menu.retry == nil {
+						menu.retry = time.After(0)
+					}
+				} else {
+					publish(r.Action, false)
+				}
 			case "quit":
 				quit = true
 			}
-			if !views[r.conn] {
-				reply(r.conn)
+			if views[r.conn] == nil {
+				_ = writeTraySnapshot(r.conn, s.traySnapshot)
 			}
 		}
 		resumeTimer.sync(&s, now)
@@ -438,9 +410,7 @@ func trayLoop(ctx context.Context, listener net.Listener, directory, client stri
 			libraryChanged = library.verified(directory, s.Active.ID)
 		}
 		if before != s.traySnapshot {
-			for c := range views {
-				reply(c)
-			}
+			views.publish(s.traySnapshot)
 		}
 		if before != s.traySnapshot || libraryChanged {
 			publish("", libraryChanged)

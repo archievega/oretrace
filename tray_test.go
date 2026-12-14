@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -216,7 +215,7 @@ while true; do sleep 0.05; done
 	unixTime.Store(time.Now().Unix())
 	clock := func() time.Time { return time.Unix(unixTime.Load(), 0) }
 	network := trayNetwork{read: simulatedAvailablePath, helper: func() (bool, error) { return true, nil }}
-	go func() { done <- trayLoop(ctx, l, dir, cli, commands, io.Discard, clock, network) }()
+	go func() { done <- trayLoop(ctx, l, dir, cli, &trayMenu{commands: commands}, clock, network) }()
 	attach := func() *trayView {
 		c, err := net.Dial("unix", socket)
 		if err != nil {
