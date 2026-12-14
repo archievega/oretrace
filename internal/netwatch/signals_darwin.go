@@ -5,6 +5,7 @@ package netwatch
 /*
 #cgo LDFLAGS: -framework CoreFoundation -framework SystemConfiguration -framework IOKit
 #include <stdint.h>
+int readWakeKind(void);
 typedef struct connectionWatch connectionWatch;
 connectionWatch *startConnectionWatch(uintptr_t handle);
 void stopConnectionWatch(connectionWatch *watch);
@@ -30,4 +31,16 @@ func oretraceNetworkHint(handle C.uintptr_t) {
 	case signals <- struct{}{}:
 	default:
 	}
+}
+
+func systemWake() WakeKind {
+	switch C.readWakeKind() {
+	case 1:
+		return WakeDark
+	case 2:
+		return WakeForeground
+	case 3:
+		return WakeLid
+	}
+	return WakeUnknown
 }

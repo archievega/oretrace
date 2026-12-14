@@ -99,8 +99,7 @@ func watchSOCKSHealth(ctx context.Context, recovery *sessionRecovery, emit func(
 				// The post-commit GET is a fresh check of the new route.
 				last, lastProbe = event, time.Now()
 				failures, successes = 0, 1
-				recovery.inRecovery, recovery.routeTries = false, 0
-				recovery.settleUntil, recovery.fastUntil = time.Time{}, time.Time{}
+				recovery.recovered()
 				emit(event, 0)
 				timer.Reset(healthyProbeInterval)
 				continue
@@ -143,16 +142,15 @@ func watchSOCKSHealth(ctx context.Context, recovery *sessionRecovery, emit func(
 		}
 		event := sample.event
 		// After the fast window, count full-length TUN timeouts and resets
-		// earlier than DNS failures. Short deadlines alone never restart Xray.
+		// earlier than DNS failures. Only three corroborated stalls can skip the long confirmation.
 		transportStalled := event.Detail == tunReset || event.Detail == tunTimeout
-		settling := start.Before(recovery.fastUntil) || !transportStalled && start.Before(recovery.settleUntil)
+		settling := recovery.stalls < probeFailureLimit && (start.Before(recovery.fastUntil) || !transportStalled && start.Before(recovery.settleUntil))
 		interval := healthyProbeInterval
 		switch {
 		case event.State == "":
 			interval = netwatch.PollInterval
 		case event.State == online:
-			recovery.inRecovery, recovery.routeTries = false, 0
-			recovery.settleUntil, recovery.fastUntil = time.Time{}, time.Time{}
+			recovery.recovered()
 			failures = 0
 			successes++
 			if successes == stableProbeCount {
@@ -167,7 +165,7 @@ func watchSOCKSHealth(ctx context.Context, recovery *sessionRecovery, emit func(
 		case event.State == unreachable && settling:
 			successes = 0
 			if event.Detail == tunTimeout {
-				// Require a normal-deadline failure to confirm the stall.
+				// Keep one failure in reserve for confirmation.
 				failures = min(probeFailureLimit-1, failures+1)
 			} else {
 				failures = 0

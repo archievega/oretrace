@@ -4,6 +4,8 @@ package netwatch
 
 import "time"
 
+const minDetectedSleep = 500 * time.Millisecond
+
 func SleepClock() func() (time.Duration, bool) {
 	start := time.Now()
 	return func() (time.Duration, bool) {

@@ -506,11 +506,7 @@ func runUTUNAttempt(ctx context.Context, cfg runOptions, p profile, dev *utunDev
 		emit(sessionEvent{tunChecking, "Verifying traffic through " + dev.name})
 		recovery.bindSwitch(cfg, proxy, control, emit, dev.guardIP)
 		return watchUTUN(coreCtx, dev, recovery, stable, emit, func(check context.Context) sessionEvent {
-			var timing *resumeStep
-			if recovery.inRecovery && recovery.journal != nil {
-				timing = &recovery.journal.pending
-			}
-			return probeUTUN(check, cfg.ProbeURL, timing, dev.guardIP)
+			return probeUTUN(check, cfg.ProbeURL, &recovery.timing, dev.guardIP)
 		}, 25*time.Second)
 	})
 	return dev.active && !errors.Is(err, errUTUNUnverified) && !errors.Is(err, errUTUNLost), err

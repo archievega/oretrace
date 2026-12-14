@@ -33,6 +33,9 @@ type sessionRecovery struct {
 	fastUntil        time.Time
 	retryDelay       time.Duration
 	verified         bool
+	afterWake        bool
+	timing           resumeStep
+	stalls           int
 	journal          *resumeJournal
 	refreshEndpoints func(context.Context, netwatch.Path) (apply func())
 	nextRefresh      time.Time
@@ -68,6 +71,10 @@ func (r *sessionRecovery) shouldRestart(ctx context.Context, generation uint64) 
 func (r *sessionRecovery) onChange(current netwatch.Snapshot) string {
 	woke, pathChanged := current.Wakes != r.wakes, current.Paths != r.paths
 	r.wakes, r.paths = current.Wakes, current.Paths
+	r.stalls = 0
+	if woke {
+		r.afterWake = r.verified
+	}
 	if (woke || pathChanged) && !r.inRecovery {
 		r.inRecovery = true
 		r.routeTries = len(restartDelays)
@@ -89,6 +96,12 @@ func (r *sessionRecovery) onChange(current netwatch.Snapshot) string {
 	default:
 		return "Verifying traffic"
 	}
+}
+
+func (r *sessionRecovery) recovered() {
+	r.inRecovery, r.afterWake = false, false
+	r.routeTries, r.stalls = 0, 0
+	r.settleUntil, r.fastUntil = time.Time{}, time.Time{}
 }
 
 func (r *sessionRecovery) retryInterval() time.Duration {
@@ -126,7 +139,21 @@ func (r *sessionRecovery) probe(ctx context.Context, before netwatch.Snapshot, c
 		ctx, cancel = context.WithTimeout(ctx, fastProbeTimeout)
 		defer cancel()
 	}
+	r.timing = resumeStep{}
 	sample := runTrafficProbe(ctx, r.monitor, before, check)
+	// Only accelerate the first replacement of a previously working TUN.
+	// A single short timeout cannot tell a stuck transport from slow Wi-Fi.
+	if r.afterWake && r.routeTries == len(restartDelays) && before.Valid &&
+		before.PathReadable && before.PathAvailable && !sample.interrupted &&
+		sample.event.State == unreachable && sample.event.Detail == tunTimeout &&
+		ctx.Err() == context.DeadlineExceeded && r.timing.fastDNS && !r.timing.tlsReady {
+		r.stalls++
+	} else {
+		r.stalls = 0
+	}
+	if r.inRecovery && r.journal != nil {
+		r.journal.pending = r.timing
+	}
 	if r.inRecovery {
 		r.journal.probed(start, sample)
 	}
@@ -138,7 +165,7 @@ func superviseRecovery(ctx context.Context, emit func(sessionEvent), attempt fun
 	defer stopMonitor()
 	signals, unsubscribe := netwatch.Subscribe()
 	defer unsubscribe()
-	recovery := &sessionRecovery{monitor: netwatch.WatchSignals(monitorCtx, netwatch.SleepClock(), netwatch.NewPathReader(), signals)}
+	recovery := &sessionRecovery{monitor: netwatch.WatchSystem(monitorCtx, signals)}
 	return retrySession(ctx, recovery, emit, attempt)
 }
 
@@ -146,6 +173,7 @@ func retrySession(ctx context.Context, state *sessionRecovery, emit func(session
 	restarts := 0
 	for ctx.Err() == nil {
 		retry, err := attempt(state, func() { restarts = 0 })
+		state.afterWake, state.stalls = false, 0
 		if ctx.Err() != nil {
 			break
 		}

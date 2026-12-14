@@ -8,7 +8,15 @@ import (
 )
 
 const PollInterval = time.Second
-const minDetectedSleep = 500 * time.Millisecond
+
+type WakeKind string
+
+const (
+	WakeUnknown    WakeKind = "unknown"
+	WakeDark       WakeKind = "dark"
+	WakeForeground WakeKind = "foreground"
+	WakeLid        WakeKind = "lid"
+)
 
 type Path struct {
 	Key        string
@@ -18,6 +26,7 @@ type Path struct {
 
 type Snapshot struct {
 	Generation, Wakes, Paths uint64
+	WakeKind                 WakeKind
 	PathAvailable            bool
 	PathReadable             bool
 	Valid                    bool
@@ -36,6 +45,17 @@ func Watch(ctx context.Context, sleepTime func() (time.Duration, bool), readPath
 }
 
 func WatchSignals(ctx context.Context, sleepTime func() (time.Duration, bool), readPath func() (Path, bool), signals <-chan struct{}) Monitor {
+	return watch(ctx, sleepTime, readPath, signals, nil)
+}
+
+// WatchSystem samples native power state only on wake and while waiting
+// for a background wake to become interactive.
+func WatchSystem(ctx context.Context, signals <-chan struct{}) Monitor {
+	return watch(ctx, SleepClock(), NewPathReader(), signals, systemWake)
+}
+
+func watch(ctx context.Context, sleepTime func() (time.Duration, bool), readPath func() (Path, bool), signals <-chan struct{}, classify func() WakeKind) Monitor {
+	var nextPowerCheck time.Time
 	changes := make(chan struct{}, 1)
 	hints := make(chan time.Time, 1)
 	var mu sync.Mutex
@@ -61,6 +81,19 @@ func WatchSignals(ctx context.Context, sleepTime func() (time.Duration, bool), r
 		}
 		if pathValid {
 			previousPath, pathKnown = path, true
+		}
+		if woke {
+			state.WakeKind = WakeUnknown
+			if classify != nil {
+				state.WakeKind = classify()
+				nextPowerCheck = time.Now().Add(PollInterval)
+			}
+		} else if classify != nil && state.WakeKind == WakeDark && !time.Now().Before(nextPowerCheck) {
+			nextPowerCheck = time.Now().Add(PollInterval)
+			if kind := classify(); kind == WakeForeground || kind == WakeLid {
+				// Promotion invalidates any GET started in the background.
+				woke, state.WakeKind = true, kind
+			}
 		}
 		if woke {
 			state.Wakes++

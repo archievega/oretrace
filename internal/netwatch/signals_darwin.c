@@ -91,3 +91,31 @@ void stopConnectionWatch(connectionWatch *watch) {
     dispatch_release(watch->queue);
     free(watch);
 }
+
+// IOPMrootDomain metadata is optional. Do not retain raw wake reasons.
+int readWakeKind(void) {
+    // IOPM.h (XNU), excluded from the user-space enum in some SDKs.
+    enum { cpu = 0x01, graphics = 0x02 };
+    io_service_t root = IOServiceGetMatchingService(MACH_PORT_NULL,
+                                                   IOServiceMatching("IOPMrootDomain"));
+    if (!root) return 0;
+    CFTypeRef caps = IORegistryEntryCreateCFProperty(root, CFSTR("System Capabilities"), NULL, 0);
+    int flags = 0, kind = 0;
+    if (caps && CFGetTypeID(caps) == CFNumberGetTypeID() &&
+        CFNumberGetValue(caps, kCFNumberIntType, &flags) && (flags & cpu)) {
+        kind = (flags & graphics) ? 2 : 1;
+    }
+    if (caps) CFRelease(caps);
+    if (kind == 2) {
+        CFTypeRef type = IORegistryEntryCreateCFProperty(root, CFSTR("Wake Type"), NULL, 0);
+        CFTypeRef reason = IORegistryEntryCreateCFProperty(root, CFSTR("Wake Reason"), NULL, 0);
+        if ((type && CFEqual(type, CFSTR("LidOpen"))) ||
+            (reason && CFGetTypeID(reason) == CFStringGetTypeID() &&
+             CFStringFind(reason, CFSTR(" lid "), kCFCompareCaseInsensitive).location != kCFNotFound))
+            kind = 3;
+        if (type) CFRelease(type);
+        if (reason) CFRelease(reason);
+    }
+    IOObjectRelease(root);
+    return kind;
+}

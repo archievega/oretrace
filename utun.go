@@ -256,16 +256,18 @@ func probeUTUN(ctx context.Context, target string, timing *resumeStep, guardIP n
 	defer cancel()
 	// A stalled system resolver can exhaust the HTTP deadline before
 	// DialContext returns a *net.DNSError. Track it separately from TCP.
-	var resolving, bypassed atomic.Bool
+	var resolving, bypassed, fastDNS, tlsReady atomic.Bool
 	start := time.Now()
 	var dnsDone, tlsDone atomic.Int64
 	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
 		DNSStart: func(httptrace.DNSStartInfo) { resolving.Store(true) },
 		DNSDone: func(info httptrace.DNSDoneInfo) {
 			resolving.Store(info.Err != nil)
+			fastDNS.Store(info.Err == nil && len(info.Addrs) > 0 && time.Since(start) <= 250*time.Millisecond)
 			dnsDone.Store(time.Since(start).Milliseconds())
 		},
-		TLSHandshakeDone: func(tls.ConnectionState, error) {
+		TLSHandshakeDone: func(_ tls.ConnectionState, err error) {
+			tlsReady.Store(err == nil)
 			tlsDone.Store(time.Since(start).Milliseconds())
 		},
 	})
@@ -287,6 +289,7 @@ func probeUTUN(ctx context.Context, target string, timing *resumeStep, guardIP n
 	}}
 	result := requestProbe(ctx, transport, target, "TUN")
 	if timing != nil {
+		timing.fastDNS, timing.tlsReady = fastDNS.Load(), tlsReady.Load()
 		timing.DNSMS, timing.TLSMS, timing.Status = dnsDone.Load(), tlsDone.Load(), result.status
 	}
 	event := result.event()

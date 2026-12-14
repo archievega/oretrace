@@ -12,6 +12,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+const minDetectedSleep = 100 * time.Millisecond
+
 func SleepClock() func() (time.Duration, bool) {
 	// Both clocks are monotonic. Only CLOCK_MONOTONIC_RAW advances in sleep.
 	return func() (time.Duration, bool) {

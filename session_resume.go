@@ -24,19 +24,21 @@ type resumeJournal struct {
 }
 
 type resumeEpisode struct {
-	Start time.Time    `json:"start"`
-	Wake  bool         `json:"wake"`
-	Steps []resumeStep `json:"steps"`
+	Start time.Time         `json:"start"`
+	Wake  bool              `json:"wake"`
+	Kind  netwatch.WakeKind `json:"wakeKind,omitempty"`
+	Steps []resumeStep      `json:"steps"`
 }
 
 // AtMS is relative to detection. GET milestones are relative to request start.
 type resumeStep struct {
-	AtMS   int64  `json:"atMs"`
-	Event  string `json:"event"`
-	GETMS  int64  `json:"getMs,omitempty"`
-	DNSMS  int64  `json:"dnsDoneMs,omitempty"`
-	TLSMS  int64  `json:"tlsDoneMs,omitempty"`
-	Status int    `json:"status,omitempty"`
+	fastDNS, tlsReady bool
+	AtMS              int64  `json:"atMs"`
+	Event             string `json:"event"`
+	GETMS             int64  `json:"getMs,omitempty"`
+	DNSMS             int64  `json:"dnsDoneMs,omitempty"`
+	TLSMS             int64  `json:"tlsDoneMs,omitempty"`
+	Status            int    `json:"status,omitempty"`
 }
 
 func (j *resumeJournal) change(now time.Time, wake bool, path netwatch.Snapshot) {
@@ -47,7 +49,11 @@ func (j *resumeJournal) change(now time.Time, wake bool, path netwatch.Snapshot)
 		if len(j.episodes) == 8 {
 			j.episodes = j.episodes[1:]
 		}
-		j.episodes = append(j.episodes, resumeEpisode{Start: now, Wake: wake})
+		episode := resumeEpisode{Start: now, Wake: wake}
+		if wake {
+			episode.Kind = path.WakeKind
+		}
+		j.episodes = append(j.episodes, episode)
 	}
 	switch {
 	case !path.PathReadable:
@@ -130,6 +136,9 @@ func printLastResume(out io.Writer, dir string) {
 	reason := "network change"
 	if last.Wake {
 		reason = "wake"
+		if last.Kind != "" {
+			reason = string(last.Kind) + " wake"
+		}
 	}
 	end := last.Steps[len(last.Steps)-1]
 	fmt.Fprintf(out, "Last TUN recovery: %s · %s · %q at +%d ms", last.Start.Format(time.RFC3339), reason, end.Event, end.AtMS)
