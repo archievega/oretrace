@@ -19,6 +19,10 @@ The module root builds the CLI with `go build .`. It connects terminal and menu 
 
 The terminal model composes `tuiLibrary`, `tuiSession` and `tuiViewport`. The selection belongs to each window. Moving the cursor has no effect on a connection. A confirmed switch gets a pending target. Only a matching switch result can replace the active target. A probe that spans a wake or a route change cannot verify the new network generation.
 
+## Recovery and exit identity
+
+Recovery retries the chosen profile. Future cross-profile failover must be optional and off by default. Some users need a specific public exit IP. A provider pool may change its exit within a single profile, so a strict IP policy would also need to verify the exit and block protected traffic when it cannot be confirmed.
+
 ## Tray lifecycle
 
 1. An attached window receives a full snapshot on its private Unix socket. A single sender preserves command order and keeps room for Disconnect. Each window has its own outbound snapshot queue. A stalled window can detach without stalling the supervisor.
@@ -35,7 +39,11 @@ unset ORETRACE_TEST_XRAY ORETRACE_WIFI_FIXTURE
 go vet -mod=readonly ./...
 go test -mod=readonly -count=1 ./...
 go test -mod=readonly -race -count=1 ./...
-go test -mod=readonly -run '^$' -bench '^BenchmarkTUI' -benchmem .
+go test -mod=readonly -run '^$' -bench '^Benchmark(TUI|PortalAnimation|PathCounterChurn)' -benchmem . ./internal/netwatch
 ```
 
 The restart tests use a temporary Unix socket and simulated child processes. The rendering tests exercise four screens, multiple viewport sizes and monochrome mode. Live macOS route changes and privileged helper installation require separate verification.
+
+The animation benchmark measures the model and view after one full loop. Terminal output and drawing happen separately. Only consecutive portal ticks reuse complete views, with a 1 MiB text limit per window. Other messages invalidate the loop.
+
+The Darwin route benchmark replays 250 synthetic entries with changing traffic counters. It measures the comparison and parsing step. Every real sample still reads the routing table and checks the sleep clock.
