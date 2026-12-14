@@ -16,9 +16,10 @@ const (
 )
 
 type httpCheckEvent struct {
-	stream  <-chan profileHTTPCheck
-	results []profileHTTPCheck
-	done    bool
+	stream      <-chan profileHTTPCheck
+	results     []profileHTTPCheck
+	done        bool
+	missingCore bool
 }
 
 type httpCheckBatch struct {
@@ -81,12 +82,6 @@ func (m *tuiModel) toggleHTTPCheck() tea.Cmd {
 		m.httpNote = "HTTP ping disabled · Set --probe-url to enable"
 		return nil
 	}
-	path, err := exec.LookPath(cfg.Xray)
-	if err != nil {
-		m.httpNote = "HTTP ping needs Xray · Check --xray"
-		return nil
-	}
-	cfg.Xray = path
 	if m.httpChecks == nil {
 		m.httpChecks = make(map[string]profileHTTPCheck)
 	}
@@ -108,8 +103,17 @@ func (m *tuiModel) toggleHTTPCheck() tea.Cmd {
 		m.httpChecks[p.ID] = profileHTTPCheck{label: httpCheckPending}
 	}
 	m.httpBatch, m.httpNote = batch, ""
+	// PATH can include slow mounts. Resolve it in the tracked worker,
+	// before starting any probes. Never call WaitGroup.Go from a tea.Cmd.
+	resolved := make(chan bool, 1)
 	m.workers.Go(func() {
 		defer close(results)
+		path, err := exec.LookPath(cfg.Xray)
+		resolved <- err == nil
+		if err != nil || ctx.Err() != nil {
+			return
+		}
+		cfg.Xray = path
 		runProfileHTTPChecks(ctx, cfg, profiles, func(result profileHTTPCheck) {
 			select {
 			case results <- result:
@@ -117,7 +121,13 @@ func (m *tuiModel) toggleHTTPCheck() tea.Cmd {
 			}
 		})
 	})
-	return readHTTPCheck(m.ctx, results)
+	read := readHTTPCheck(m.ctx, results)
+	return func() tea.Msg {
+		if !<-resolved {
+			return httpCheckEvent{stream: results, done: true, missingCore: true}
+		}
+		return read()
+	}
 }
 
 func (m *tuiModel) handleHTTPCheck(event httpCheckEvent) tea.Cmd {
@@ -145,7 +155,7 @@ func (m *tuiLibrary) applyHTTPCheck(batch *httpCheckBatch, event httpCheckEvent)
 	}
 	batch.cancel()
 	m.httpBatch = nil
-	if batch.stopping {
+	if batch.stopping || event.missingCore {
 		for id, previous := range batch.previous {
 			if m.httpChecks[id].label != httpCheckPending {
 				continue
@@ -155,6 +165,11 @@ func (m *tuiLibrary) applyHTTPCheck(batch *httpCheckBatch, event httpCheckEvent)
 			} else {
 				m.httpChecks[id] = previous
 			}
+		}
+		if event.missingCore && !batch.stopping {
+			m.httpNote = "HTTP ping needs Xray · Check --xray"
+			m.applyHTTPSort(batch.sortByHTTP)
+			return
 		}
 		m.httpNote = fmt.Sprintf("HTTP ping canceled · %d/%d checked", batch.finished, len(batch.previous))
 	} else {

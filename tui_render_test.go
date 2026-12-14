@@ -126,3 +126,34 @@ func BenchmarkTUIRender(b *testing.B) {
 		})
 	}
 }
+
+func BenchmarkTUIInteraction(b *testing.B) {
+	b.Setenv("TERM", "xterm-256color")
+	b.Setenv("NO_COLOR", "")
+	b.Run("cold-portal", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			_ = cachedPortal(48, 18, true)(1)
+		}
+	})
+	b.Run("search-1000", func(b *testing.B) {
+		m := renderFixture("home")
+		m.setProfileFilter("mobile")
+		b.ReportAllocs()
+		for b.Loop() {
+			m.setProfileFilter("Германия 02")
+			m.setProfileFilter("mobile")
+		}
+	})
+	b.Run("resize", func(b *testing.B) {
+		m := renderFixture("servers")
+		b.ReportAllocs()
+		for b.Loop() {
+			for _, w := range []int{38, 80, 120} {
+				next, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: 30})
+				m = next.(tuiModel)
+				_ = m.View()
+			}
+		}
+	})
+}

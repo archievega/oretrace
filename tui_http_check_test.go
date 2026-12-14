@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -296,5 +297,25 @@ func TestHTTPSortingRequestedDuringPingIsAppliedAfterBatch(t *testing.T) {
 	m.toggleHTTPSort()
 	if m.sortByHTTP || m.filtered()[0].ID != "first" || m.cursor != 0 {
 		t.Fatal("a second S did not restore subscription order while keeping the selection")
+	}
+}
+
+func TestHTTPCheckMissingCoreRestoresResults(t *testing.T) {
+	var workers sync.WaitGroup
+	m := renderFixture("servers")
+	m.ctx, m.workers = t.Context(), &workers
+	m.config.Xray = t.TempDir() + "/missing"
+	m.config.ProbeURL = "http://probe.invalid"
+	before := maps.Clone(m.httpChecks)
+	selected := m.filtered()[m.cursor].ID
+	cmd := m.toggleHTTPCheck()
+	if cmd == nil || m.httpBatch == nil {
+		t.Fatal("lookup did not run as a background task")
+	}
+	next, _ := m.Update(cmd())
+	workers.Wait()
+	m = next.(tuiModel)
+	if m.httpBatch != nil || !maps.Equal(m.httpChecks, before) || m.httpNote != "HTTP ping needs Xray · Check --xray" || m.filtered()[m.cursor].ID != selected {
+		t.Fatal("missing core lost prior results, selection or status")
 	}
 }

@@ -183,8 +183,12 @@ func (m *tuiSession) switchTo(target profile, tun bool) {
 			return
 		}
 		if m.state.State != stopping && m.pending == nil && m.current.ID != target.ID {
-			m.pending, m.switchNote = &target, ""
-			m.switchRequests <- target
+			select {
+			case m.switchRequests <- target:
+				m.pending, m.switchNote = &target, ""
+			default:
+				m.switchNote = "Switch unavailable"
+			}
 		}
 		return
 	}

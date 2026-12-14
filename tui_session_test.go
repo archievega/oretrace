@@ -29,3 +29,12 @@ func TestTUIIgnoresLateSessionEvents(t *testing.T) {
 		t.Fatal("terminal event did not finish disconnect")
 	}
 }
+
+func TestTUIBusySwitchPreservesActive(t *testing.T) {
+	m := tuiSession{current: &profile{ID: "de"}, switchRequests: make(chan profile, 1), state: sessionEvent{State: online}, tunCanSwitch: true}
+	m.switchRequests <- profile{ID: "first"}
+	m.switchTo(profile{ID: "fi"}, true)
+	if m.pending != nil || m.current.ID != "de" || m.switchNote == "" || (<-m.switchRequests).ID != "first" {
+		t.Fatal("replaced a queued switch or active profile")
+	}
+}
