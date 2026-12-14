@@ -13,6 +13,7 @@ type tuiViewport struct {
 	width           int
 	height          int
 	portalFrame     int
+	portalViews     [portalFrames]*tea.View
 	portalPending   bool
 	blurred         bool
 	menuAssets      *grotMenuAssets

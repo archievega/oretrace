@@ -76,8 +76,9 @@ func (g grotTheme) frame(lines []string, width int, face lipgloss.Style, focused
 	rows := make([]string, 0, len(lines)+2)
 	line := strings.Repeat("─", inside)
 	rows = append(rows, edge.Render("┌"+line+"┐"))
+	side := edge.Render("│")
 	for _, line := range lines {
-		rows = append(rows, edge.Render("│")+line+edge.Render("│"))
+		rows = append(rows, side+line+side)
 	}
 	return append(rows, edge.Render("└"+line+"┘"))
 }
@@ -132,7 +133,7 @@ func (g grotTheme) screen(title, header string, notes, content, footer []string,
 	rowWidth := inside - 4
 	// Reserve the header, title, separator and footer before adding padding.
 	padding := height - 3 - len(footer) - len(notes) - len(content)
-	var rows []string
+	rows := make([]string, 0, len(content)+len(notes)+2)
 	if padding > 0 {
 		rows = append(rows, grotLine(g.panel, rowWidth, ""))
 	}
@@ -144,10 +145,14 @@ func (g grotTheme) screen(title, header string, notes, content, footer []string,
 	if padding > 1 {
 		rows = append(rows, grotLine(g.panel, rowWidth, ""))
 	}
-	outer := []string{grotLine(g.bar, width, header)}
+	// Keep the large ANSI rows intact until the final join. Wrapping a row
+	// in multiple layers of padding otherwise copies the entire portal each time.
+	parts := make([]string, 0, 4*len(rows)+len(footer)+6)
+	parts = append(parts, grotLine(g.bar, width, header))
+	blank := "\n" + strings.Repeat(" ", width)
 	extra := max(0, height-1-len(footer)-len(rows)-2)
 	for range extra / 2 {
-		outer = append(outer, strings.Repeat(" ", width))
+		parts = append(parts, blank)
 	}
 	title = ansi.Truncate(title, width-4, "…")
 	titleWidth := ansi.StringWidth(title) + 2
@@ -156,31 +161,29 @@ func (g grotTheme) screen(title, header string, notes, content, footer []string,
 	if g.native != nil {
 		titleStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#FFFFFF"))
 	}
-	outer = append(outer, strings.Repeat(" ", titleX)+titleStyle.Render(" "+title+" ")+
-		strings.Repeat(" ", width-titleX-titleWidth))
-	outer = append(outer, strings.Repeat(" ", width))
-	for i, line := range rows {
-		rows[i] = grotLine(g.panel, 2, "") + line + grotLine(g.panel, 2, "")
-	}
+	parts = append(parts, "\n", strings.Repeat(" ", titleX), titleStyle.Render(" "+title+" "), strings.Repeat(" ", width-titleX-titleWidth), blank)
+	top := 3 + extra/2
 	left := (width - panelWidth) / 2
 	if g.native != nil {
 		g.native.width, g.native.height = width, height
 		for i := range g.native.buttonCount {
 			g.native.buttons[i].x += left + 3
-			g.native.buttons[i].y += len(outer) + bodyStart
+			g.native.buttons[i].y += top + bodyStart
 		}
 	}
+	rim, inset := grotLine(g.panel, 1, ""), grotLine(g.panel, 2, "")
+	prefix := "\n" + strings.Repeat(" ", left) + rim + inset
+	suffix := inset + rim + strings.Repeat(" ", width-panelWidth-left)
 	for _, row := range rows {
-		row = grotLine(g.panel, 1, "") + row + grotLine(g.panel, 1, "")
-		outer = append(outer, strings.Repeat(" ", left)+row+strings.Repeat(" ", width-panelWidth-left))
+		parts = append(parts, prefix, row, suffix)
 	}
-	for len(outer)+len(footer) < height {
-		outer = append(outer, strings.Repeat(" ", width))
+	for range height - top - len(rows) - len(footer) {
+		parts = append(parts, blank)
 	}
 	for _, keys := range footer {
-		outer = append(outer, grotLine(g.bar, width, "  "+keys))
+		parts = append(parts, "\n", grotLine(g.bar, width, "  "+keys))
 	}
-	view := tea.NewView(strings.Join(outer, "\n"))
+	view := tea.NewView(strings.Join(parts, ""))
 	view.AltScreen = true
 	view.WindowTitle = "Oretrace / " + title
 	return view

@@ -51,6 +51,25 @@ func (m *tuiModel) schedulePortal(cmd tea.Cmd) tea.Cmd {
 	return tea.Batch(cmd, tea.Tick(portalInterval, func(time.Time) tea.Msg { return portalTick{} }))
 }
 
+// Keep at most one loop (1 MiB of text) while this window is animating.
+// Never reuse controls across an outstanding Ghostty placement change.
+func (m tuiModel) renderPortalTick(cmd tea.Cmd) (tuiModel, tea.Cmd) {
+	if view := m.portalViews[m.portalFrame]; view != nil {
+		m.menuView = view
+		return m, cmd
+	}
+	if m.menuAssets == nil {
+		view := m.grotView(nil)
+		m.menuView = &view
+	} else {
+		m, cmd = m.withGrotMenu(cmd)
+	}
+	if !m.menuInFlight && len(m.menuView.Content) <= (1<<20)/portalFrames {
+		m.portalViews[m.portalFrame] = m.menuView
+	}
+	return m, cmd
+}
+
 var portalImage = sync.OnceValue(func() image.Image {
 	img, _ := png.Decode(bytes.NewReader(homePortalPNG))
 	return img
@@ -200,8 +219,9 @@ func (m tuiModel) viewHome(header string, notes []string, theme grotTheme) tea.V
 				heart = heart.Foreground(lipgloss.Color("#FF4545"))
 			}
 		}
+		start, end := edge.Render(" ▌"), edge.Render("▐ ")
 		rim := func(style lipgloss.Style, text string) string {
-			return edge.Render(" ▌") + grotLine(style, boxWidth-4, text) + edge.Render("▐ ")
+			return start + grotLine(style, boxWidth-4, text) + end
 		}
 		rail := func(ch string) string { return grotLine(edge, boxWidth, " "+strings.Repeat(ch, boxWidth-2)) }
 		left = []string{left[0], rail("▄"), rim(heart, " "+stateMark+status),
@@ -228,8 +248,9 @@ func (m tuiModel) viewHome(header string, notes []string, theme grotTheme) tea.V
 			right = append(right, grotLine(theme.slot, artWidth+2, ""))
 		}
 		right = theme.frame(right, artWidth+4, theme.slot, false)
+		gap := grotLine(theme.panel, 2, "")
 		for i, row := range left {
-			body = append(body, row+grotLine(theme.panel, 2, "")+right[i])
+			body = append(body, row+gap+right[i])
 		}
 	} else {
 		body = theme.frame(left, inventoryWidth, inventory, true)

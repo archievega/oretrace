@@ -67,8 +67,9 @@ func (m tuiModel) viewServers(header string, notes []string, width int, theme gr
 		rightWidth := contentWidth - leftWidth - 2
 		left := m.drawCollectionWell(groups, index, leftWidth, rows, theme)
 		right := m.drawServerWell(filtered, title, rightWidth, rows, theme)
+		gap := grotLine(theme.panel, 2, "")
 		for y, line := range right {
-			body = append(body, left[y]+grotLine(theme.panel, 2, "")+line)
+			body = append(body, left[y]+gap+line)
 		}
 	case m.collectionsFocused:
 		body = append(body, m.drawCollectionWell(groups, index, contentWidth, rows, theme)...)

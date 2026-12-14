@@ -109,3 +109,71 @@ func TestPortalKeepsGrotPlacement(t *testing.T) {
 		t.Fatal("stale frame or unexpected sprite upload")
 	}
 }
+func TestPortalFrameCacheFollowsUpdates(t *testing.T) {
+	t.Setenv("TERM", "xterm-256color")
+	t.Setenv("NO_COLOR", "")
+	for _, native := range []bool{false, true} {
+		for _, mono := range []bool{false, true} {
+			m := renderFixture("home")
+			m.monochrome = mono
+			if native {
+				m.cellWidth, m.cellHeight, m.menuAssets = 9, 18, &grotMenuAssets{}
+				m, _ = m.withGrotMenu(nil)
+				m.menuPlacement, m.menuInFlight = m.menuDesired, false
+				m, _ = m.withGrotMenu(nil)
+			}
+			step := func(msg tea.Msg) {
+				t.Helper()
+				next, _ := m.Update(msg)
+				m = next.(tuiModel)
+				var placement *grotMenuPlacement
+				if native && !mono && !m.menuInFlight && m.menuResizeUntil.IsZero() {
+					placement = &grotMenuPlacement{cellWidth: m.cellWidth, cellHeight: m.cellHeight}
+				}
+				if got, want := m.View().Content, m.grotView(placement).Content; got != want {
+					t.Fatalf("stale render after %T, native=%v mono=%v frame=%d", msg, native, mono, m.portalFrame)
+				}
+			}
+			for range portalFrames {
+				step(portalTick{})
+			}
+			first := m.portalViews[1]
+			step(portalTick{})
+			if first == nil || m.menuView != first {
+				t.Fatal("did not reuse the completed frame")
+			}
+			step(traySnapshot{Active: trayProfile{"new", "🇫🇮 New"}, Event: sessionEvent{State: tunChecking}})
+			if m.portalViews[1] != nil {
+				t.Fatal("stale connection frame")
+			}
+			for range portalFrames + 1 {
+				step(portalTick{})
+			}
+			step(tea.KeyPressMsg{Code: tea.KeyDown})
+			step(portalTick{})
+			step(tea.BlurMsg{})
+			step(tea.FocusMsg{})
+			step(tea.WindowSizeMsg{Width: 38, Height: 18})
+			step(portalTick{})
+			step(tea.WindowSizeMsg{Width: 24, Height: 12})
+		}
+	}
+}
+
+func BenchmarkPortalAnimation(b *testing.B) {
+	b.Setenv("TERM", "xterm-256color")
+	b.Setenv("NO_COLOR", "")
+	m := renderFixture("home")
+	step := func() {
+		next, _ := m.Update(portalTick{})
+		m = next.(tuiModel)
+		_ = m.View()
+	}
+	for range portalFrames {
+		step()
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		step()
+	}
+}

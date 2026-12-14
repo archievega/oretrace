@@ -98,6 +98,15 @@ func (m tuiModel) Init() tea.Cmd {
 }
 
 func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	// A consecutive run of animation ticks is the only interval in which
+	// every field except the portal frame is known to be unchanged.
+	_, tick := msg.(portalTick)
+	if !tick {
+		m.portalViews = [portalFrames]*tea.View{}
+	}
+	if m.menuAssets == nil {
+		m.menuView = nil
+	}
 	switch msg := msg.(type) {
 	case grotMenuPrepared:
 		frame := grotMenuFrame(msg)
@@ -115,6 +124,9 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	cmd := m.update(msg)
 	cmd = m.schedulePortal(cmd)
+	if tick && m.animatePortal() && !m.menuInFlight && m.menuPlacement == m.menuDesired {
+		return m.renderPortalTick(cmd)
+	}
 	return m.withGrotMenu(cmd)
 }
 
