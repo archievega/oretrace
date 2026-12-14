@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"oretrace/internal/library"
+	"oretrace/internal/netwatch"
 	"oretrace/internal/wifilogin"
 )
 
@@ -194,9 +195,9 @@ func serveTray(ctx context.Context, socket, exe, directory, xray string) error {
 	if err = menu.start(ctx); err != nil {
 		return err
 	}
-	signals, unsubscribe := subscribeConnectionChanges()
+	signals, unsubscribe := netwatch.Subscribe()
 	defer unsubscribe()
-	network := trayNetwork{signals: signals, read: newNetworkPathReader(), helper: serviceInstalled}
+	network := trayNetwork{signals: signals, read: netwatch.NewPathReader(), helper: serviceInstalled}
 	return trayLoop(ctx, listener, directory, client, menu, time.Now, network)
 }
 

@@ -258,7 +258,7 @@ func superviseXraySOCKSBackend(ctx context.Context, cfg runOptions, p profile, a
 				switch event.State {
 				case online:
 					verified := *route
-					verified.verifyConnection, verified.verifiedAt = recovery.monitor.verify, generation
+					verified.verifyConnection, verified.verifiedAt = recovery.monitor.Verify, generation
 					emit(event, &verified)
 				case localReady:
 					emit(event, route)

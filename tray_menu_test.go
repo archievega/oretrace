@@ -1,8 +1,6 @@
 package main
 
 import (
-	"oretrace/internal/library"
-
 	"context"
 	"encoding/json"
 	"net"
@@ -11,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"oretrace/internal/library"
 )
 
 // The first menu crashes immediately after verification. Its replacement

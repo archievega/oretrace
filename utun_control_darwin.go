@@ -14,6 +14,8 @@ import (
 
 	"golang.org/x/net/route"
 	"golang.org/x/sys/unix"
+
+	"oretrace/internal/netwatch"
 )
 
 // Ignore scoped Apple service routes. A competing VPN can own either
@@ -49,7 +51,7 @@ func coversInternet(r *route.RouteMessage) bool {
 		return false
 	}
 	if len(r.Addrs) <= unix.RTAX_NETMASK || r.Addrs[unix.RTAX_NETMASK] == nil {
-		return zeroRouteAddress(r.Addrs[unix.RTAX_DST])
+		return netwatch.ZeroRouteAddress(r.Addrs[unix.RTAX_DST])
 	}
 	switch mask := r.Addrs[unix.RTAX_NETMASK].(type) {
 	case *route.Inet4Addr:

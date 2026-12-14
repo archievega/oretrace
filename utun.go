@@ -15,10 +15,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"oretrace/internal/endpoint"
-
 	"golang.org/x/net/proxy"
 
+	"oretrace/internal/endpoint"
 	"oretrace/internal/library"
 )
 

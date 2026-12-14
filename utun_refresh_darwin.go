@@ -15,6 +15,8 @@ import (
 
 	"golang.org/x/net/dns/dnsmessage"
 	"golang.org/x/sys/unix"
+
+	"oretrace/internal/netwatch"
 )
 
 func hasNewEndpoint(old, fresh profile) bool {
@@ -37,13 +39,13 @@ func hasNewEndpoint(old, fresh profile) bool {
 // outage it would ask the broken tunnel how to reach its own server. Scope
 // only endpoint bootstrap to the physical default interface, keeping the
 // device, DNS rules and all application traffic on the existing TUN.
-func refreshTUNEndpoints(ctx context.Context, original profile, path networkPath) (profile, error) {
+func refreshTUNEndpoints(ctx context.Context, original profile, path netwatch.Path) (profile, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	index, family, option := path.ipv4, unix.IPPROTO_IP, unix.IP_BOUND_IF
+	index, family, option := path.IPv4, unix.IPPROTO_IP, unix.IP_BOUND_IF
 	address, qtype := "1.1.1.1:443", dnsmessage.TypeA
 	if index == 0 {
-		index, family, option = path.ipv6, unix.IPPROTO_IPV6, unix.IPV6_BOUND_IF
+		index, family, option = path.IPv6, unix.IPPROTO_IPV6, unix.IPV6_BOUND_IF
 		address, qtype = "[2606:4700:4700::1111]:443", dnsmessage.TypeAAAA
 	}
 	if index <= 0 {

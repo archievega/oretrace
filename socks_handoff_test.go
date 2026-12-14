@@ -1,8 +1,6 @@
 package main
 
 import (
-	"oretrace/internal/config"
-
 	"context"
 	"errors"
 	"io"
@@ -13,6 +11,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"oretrace/internal/config"
+	"oretrace/internal/netwatch"
 )
 
 func TestSOCKSHandoffKeepsDEUntilFIVerifies(t *testing.T) {
@@ -293,7 +294,7 @@ func TestSOCKSHandoffRejectsQueuedPreWakeVerification(t *testing.T) {
 	events := make(chan socksSwitchEvent, 8)
 	paused, resume := make(chan struct{}), make(chan struct{})
 	var sleep atomic.Int64
-	monitor := watchConnection(ctx, func() (time.Duration, bool) { return time.Duration(sleep.Load()), true }, simulatedAvailablePath)
+	monitor := netwatch.Watch(ctx, func() (time.Duration, bool) { return time.Duration(sleep.Load()), true }, simulatedAvailablePath)
 	stopped := make(chan error, 1)
 	go func() {
 		stopped <- serveSOCKSHandoff(ctx, runOptions{Settings: config.Settings{ProbeURL: "http://probe.invalid"}}, de, requests, listener, socksHandoffOptions{
@@ -326,9 +327,9 @@ func TestSOCKSHandoffRejectsQueuedPreWakeVerification(t *testing.T) {
 
 	active.emit(sessionEvent{checking, "pause controller"}, nil)
 	awaitSimulation(t, ctx, paused)
-	beforeWake := monitor.sample().generation
+	beforeWake := monitor.Sample().Generation
 	candidate.emit(sessionEvent{State: online}, &socksRoute{
-		ctx: candidate.ctx, verifyConnection: monitor.verify, verifiedAt: beforeWake,
+		ctx: candidate.ctx, verifyConnection: monitor.Verify, verifiedAt: beforeWake,
 	})
 	sleep.Store(int64(time.Hour))
 	active.emit(sessionEvent{checking, "queue drained"}, nil)
@@ -341,9 +342,9 @@ func TestSOCKSHandoffRejectsQueuedPreWakeVerification(t *testing.T) {
 		t.Fatal("DE stopped before a fresh GET")
 	}
 
-	afterWake := monitor.sample().generation
+	afterWake := monitor.Sample().Generation
 	candidate.emit(sessionEvent{online, "fresh HTTP 204"}, &socksRoute{
-		ctx: candidate.ctx, verifyConnection: monitor.verify, verifiedAt: afterWake,
+		ctx: candidate.ctx, verifyConnection: monitor.Verify, verifiedAt: afterWake,
 	})
 	if got := awaitSimulation(t, ctx, events); got.activated == nil || got.activated.ID != fi.ID {
 		t.Fatalf("post-wake verification did not activate FI: %+v", got)

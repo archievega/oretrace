@@ -14,6 +14,7 @@ import (
 	"golang.org/x/net/dns/dnsmessage"
 
 	"oretrace/internal/library"
+	"oretrace/internal/netwatch"
 )
 
 func TestPoolKeepsReadyNodeWithStalledDNS(t *testing.T) {
@@ -129,22 +130,22 @@ func TestRefreshNodeRequiresNewUsableIPAndCurrentRoute(t *testing.T) {
 	if !hasNewEndpoint(old, fresh) || hasNewEndpoint(old, old) || !bytes.Contains(fresh.Outbound, []byte("first.example")) {
 		t.Fatal("failed to distinguish IP rotation or lost TLS identity")
 	}
-	snapshot := connectionSnapshot{valid: true, pathAvailable: true, generation: 1}
+	snapshot := netwatch.Snapshot{Valid: true, PathAvailable: true, Generation: 1}
 	applied := 0
 	changeDuringLookup := false
-	state := sessionRecovery{inRecovery: true, monitor: connectionMonitor{
-		sample: func() connectionSnapshot { return snapshot },
-		verify: func(g uint64) bool { return snapshot.generation == g },
-	}, refreshEndpoints: func(context.Context, networkPath) func() {
+	state := sessionRecovery{inRecovery: true, monitor: netwatch.Monitor{
+		Sample: func() netwatch.Snapshot { return snapshot },
+		Verify: func(g uint64) bool { return snapshot.Generation == g },
+	}, refreshEndpoints: func(context.Context, netwatch.Path) func() {
 		if changeDuringLookup {
-			snapshot.generation++
+			snapshot.Generation++
 		}
 		return func() { applied++ }
 	}}
 	if state.shouldRestart(t.Context(), 1) {
 		t.Fatal("spent a retry without a readable route")
 	}
-	snapshot.pathReadable = true
+	snapshot.PathReadable = true
 	if state.shouldRestart(t.Context(), 0) {
 		t.Fatal("used stale path")
 	}

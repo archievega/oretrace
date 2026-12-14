@@ -1,8 +1,6 @@
 package main
 
 import (
-	"oretrace/internal/config"
-
 	"bufio"
 	"context"
 	"encoding/json"
@@ -20,6 +18,7 @@ import (
 	"time"
 
 	"oretrace/geo"
+	"oretrace/internal/config"
 	"oretrace/internal/library"
 )
 

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"oretrace/internal/library"
+	"oretrace/internal/netwatch"
 )
 
 func TestTrayReconnectAfterDarkWake(t *testing.T) {
@@ -58,8 +59,8 @@ echo 'TUN verified — HTTP 204 · 57 ms' >&2
 		t.Fatal("background wake started a process or lost the verified target")
 	}
 	available := false
-	s.network = trayNetwork{read: func() (networkPath, bool) {
-		return networkPath{available: available}, true
+	s.network = trayNetwork{read: func() (netwatch.Path, bool) {
+		return netwatch.Path{Available: available}, true
 	}, helper: helper}
 	for range 5 {
 		s.sleeping = true

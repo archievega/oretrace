@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"oretrace/internal/netwatch"
 )
 
 var restartDelays = [...]time.Duration{time.Second, 3 * time.Second, 8 * time.Second}
@@ -22,7 +24,7 @@ type sessionRecovery struct {
 	requests         <-chan profile
 	switchProfile    func(context.Context, profile) (sessionEvent, error)
 	activate         func(profile, profile)
-	monitor          connectionMonitor
+	monitor          netwatch.Monitor
 	wakes            uint64
 	paths            uint64
 	inRecovery       bool
@@ -32,7 +34,7 @@ type sessionRecovery struct {
 	retryDelay       time.Duration
 	verified         bool
 	journal          *resumeJournal
-	refreshEndpoints func(context.Context, networkPath) (apply func())
+	refreshEndpoints func(context.Context, netwatch.Path) (apply func())
 	nextRefresh      time.Time
 	endpointChanged  bool
 }
@@ -43,13 +45,13 @@ func (r *sessionRecovery) shouldRestart(ctx context.Context, generation uint64) 
 	if !r.inRecovery {
 		return false
 	}
-	latest := r.monitor.sample()
-	if !latest.pathReadable || !latest.pathAvailable || latest.generation != generation {
+	latest := r.monitor.Sample()
+	if !latest.PathReadable || !latest.PathAvailable || latest.Generation != generation {
 		return false
 	}
 	if r.refreshEndpoints != nil && (r.routeTries > 0 || !time.Now().Before(r.nextRefresh)) {
-		apply := r.refreshEndpoints(ctx, latest.path)
-		if ctx.Err() != nil || !r.monitor.verify(generation) {
+		apply := r.refreshEndpoints(ctx, latest.Path)
+		if ctx.Err() != nil || !r.monitor.Verify(generation) {
 			return false
 		}
 		r.nextRefresh = time.Now().Add(time.Minute)
@@ -63,9 +65,9 @@ func (r *sessionRecovery) shouldRestart(ctx context.Context, generation uint64) 
 	return r.routeTries > 0
 }
 
-func (r *sessionRecovery) onChange(current connectionSnapshot) string {
-	woke, pathChanged := current.wakes != r.wakes, current.paths != r.paths
-	r.wakes, r.paths = current.wakes, current.paths
+func (r *sessionRecovery) onChange(current netwatch.Snapshot) string {
+	woke, pathChanged := current.Wakes != r.wakes, current.Paths != r.paths
+	r.wakes, r.paths = current.Wakes, current.Paths
 	if (woke || pathChanged) && !r.inRecovery {
 		r.inRecovery = true
 		r.routeTries = len(restartDelays)
@@ -78,7 +80,7 @@ func (r *sessionRecovery) onChange(current connectionSnapshot) string {
 		r.journal.change(now, woke, current)
 	}
 	switch {
-	case !current.pathAvailable:
+	case !current.PathAvailable:
 		return "Waiting for a network route"
 	case pathChanged:
 		return "Verifying traffic on the new network"
@@ -106,7 +108,7 @@ func (r *sessionRecovery) switchOnCurrentPath(ctx context.Context, target profil
 	done := make(chan bool, 1)
 	go func() {
 		select {
-		case <-r.monitor.events:
+		case <-r.monitor.Events:
 			cancel()
 			done <- true
 		case <-check.Done():
@@ -118,7 +120,7 @@ func (r *sessionRecovery) switchOnCurrentPath(ctx context.Context, target profil
 	return event, <-done, err
 }
 
-func (r *sessionRecovery) probe(ctx context.Context, before connectionSnapshot, check healthProbe, start time.Time) probedTraffic {
+func (r *sessionRecovery) probe(ctx context.Context, before netwatch.Snapshot, check healthProbe, start time.Time) probedTraffic {
 	if start.Before(r.fastUntil) {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, fastProbeTimeout)
@@ -134,9 +136,9 @@ func (r *sessionRecovery) probe(ctx context.Context, before connectionSnapshot, 
 func superviseRecovery(ctx context.Context, emit func(sessionEvent), attempt func(*sessionRecovery, func()) (bool, error)) error {
 	monitorCtx, stopMonitor := context.WithCancel(ctx)
 	defer stopMonitor()
-	signals, unsubscribe := subscribeConnectionChanges()
+	signals, unsubscribe := netwatch.Subscribe()
 	defer unsubscribe()
-	recovery := &sessionRecovery{monitor: watchConnectionSignals(monitorCtx, sleepClock(), newNetworkPathReader(), signals)}
+	recovery := &sessionRecovery{monitor: netwatch.WatchSignals(monitorCtx, netwatch.SleepClock(), netwatch.NewPathReader(), signals)}
 	return retrySession(ctx, recovery, emit, attempt)
 }
 
@@ -195,19 +197,19 @@ func waitForRetry(ctx context.Context, delay time.Duration) bool {
 }
 
 func (r *sessionRecovery) waitForRoute(ctx context.Context, emit func(sessionEvent)) bool {
-	snapshot := r.monitor.sample()
-	if snapshot.pathReadable && snapshot.pathAvailable {
+	snapshot := r.monitor.Sample()
+	if snapshot.PathReadable && snapshot.PathAvailable {
 		return ctx.Err() == nil
 	}
 	emit(sessionEvent{recovering, "Waiting for a network route before restarting Xray"})
-	for !snapshot.pathReadable || !snapshot.pathAvailable {
+	for !snapshot.PathReadable || !snapshot.PathAvailable {
 		select {
 		case <-ctx.Done():
 			return false
-		case <-r.monitor.events:
-		case <-time.After(connectionPollInterval):
+		case <-r.monitor.Events:
+		case <-time.After(netwatch.PollInterval):
 		}
-		snapshot = r.monitor.sample()
+		snapshot = r.monitor.Sample()
 		r.onChange(snapshot)
 	}
 	return ctx.Err() == nil

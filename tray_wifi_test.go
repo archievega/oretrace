@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"testing"
+
+	"oretrace/internal/netwatch"
+)
 
 func TestWiFiLoginRetry(t *testing.T) {
 	s := traySession{signingIn: true}
@@ -19,7 +23,7 @@ func TestWiFiLoginRetry(t *testing.T) {
 }
 
 func TestWiFiInterruptedStartRequiresPortal(t *testing.T) {
-	s := traySession{network: trayNetwork{read: func() (networkPath, bool) { return networkPath{}, true }}}
+	s := traySession{network: trayNetwork{read: func() (netwatch.Path, bool) { return netwatch.Path{}, true }}}
 	s.Active = trayProfile{ID: "test"}
 	s.wifiResult("checking")
 	s.update(trayUpdate{exited: true, failed: true})

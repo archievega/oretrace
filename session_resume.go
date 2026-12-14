@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"oretrace/internal/netwatch"
 	"oretrace/internal/privatefile"
 )
 
@@ -38,7 +39,7 @@ type resumeStep struct {
 	Status int    `json:"status,omitempty"`
 }
 
-func (j *resumeJournal) change(now time.Time, wake bool, path connectionSnapshot) {
+func (j *resumeJournal) change(now time.Time, wake bool, path netwatch.Snapshot) {
 	if j == nil {
 		return
 	}
@@ -49,9 +50,9 @@ func (j *resumeJournal) change(now time.Time, wake bool, path connectionSnapshot
 		j.episodes = append(j.episodes, resumeEpisode{Start: now, Wake: wake})
 	}
 	switch {
-	case !path.pathReadable:
+	case !path.PathReadable:
 		j.record("route unknown")
-	case !path.pathAvailable:
+	case !path.PathAvailable:
 		j.record("no route")
 	default:
 		j.record("route available")

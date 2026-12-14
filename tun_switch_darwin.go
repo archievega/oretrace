@@ -11,18 +11,19 @@ import (
 	"golang.org/x/net/dns/dnsmessage"
 
 	"oretrace/internal/library"
+	"oretrace/internal/netwatch"
 )
 
 // Stage only changes the private SOCKS inbound. Commit atomically changes
 // new flows. Keep the old handlers until a fresh GET through utun succeeds.
-func switchTUN(ctx context.Context, monitor connectionMonitor, control coreControl,
+func switchTUN(ctx context.Context, monitor netwatch.Monitor, control coreControl,
 	build func(context.Context) (coreChange, error), test func(context.Context) error,
 	verify func(context.Context) sessionEvent) (sessionEvent, error) {
-	before := monitor.sample()
-	if !before.valid || !before.pathReadable || !before.pathAvailable {
+	before := monitor.Sample()
+	if !before.Valid || !before.PathReadable || !before.PathAvailable {
 		return sessionEvent{}, nil
 	}
-	valid := func() bool { return ctx.Err() == nil && monitor.verify(before.generation) }
+	valid := func() bool { return ctx.Err() == nil && monitor.Verify(before.Generation) }
 	plan, err := build(ctx)
 	if err != nil || !valid() || !control(plan) {
 		return sessionEvent{}, nil

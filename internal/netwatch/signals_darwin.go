@@ -1,6 +1,6 @@
 //go:build cgo
 
-package main
+package netwatch
 
 /*
 #cgo LDFLAGS: -framework CoreFoundation -framework SystemConfiguration -framework IOKit
@@ -13,7 +13,7 @@ import "C"
 
 import "runtime/cgo"
 
-func subscribeConnectionChanges() (<-chan struct{}, func()) {
+func Subscribe() (<-chan struct{}, func()) {
 	signals := make(chan struct{}, 1)
 	handle := cgo.NewHandle(signals)
 	watch := C.startConnectionWatch(C.uintptr_t(handle))

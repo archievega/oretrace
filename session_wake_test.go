@@ -7,6 +7,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"oretrace/internal/netwatch"
 )
 
 func TestWakeRecoveryWaitsForLateWiFiAndSurvivesFirstRestart(t *testing.T) {
@@ -17,8 +19,8 @@ func TestWakeRecoveryWaitsForLateWiFiAndSurvivesFirstRestart(t *testing.T) {
 		var pathReady atomic.Bool
 		pathReady.Store(true)
 		var starts atomic.Int32
-		monitor := watchConnection(ctx, func() (time.Duration, bool) { return time.Duration(sleep.Load()), true }, func() (networkPath, bool) {
-			return networkPath{available: pathReady.Load()}, true
+		monitor := netwatch.Watch(ctx, func() (time.Duration, bool) { return time.Duration(sleep.Load()), true }, func() (netwatch.Path, bool) {
+			return netwatch.Path{Available: pathReady.Load()}, true
 		})
 		recovery := &sessionRecovery{monitor: monitor}
 		events := make(chan sessionEvent, 16)
@@ -43,7 +45,7 @@ func TestWakeRecoveryWaitsForLateWiFiAndSurvivesFirstRestart(t *testing.T) {
 		if event := expectHealthState(t, events, checking); event.Detail != "Waiting for a network route" {
 			t.Fatalf("unexpected wake status: %+v", event)
 		}
-		if waited := time.Since(started); waited > connectionPollInterval {
+		if waited := time.Since(started); waited > netwatch.PollInterval {
 			t.Fatalf("first wake probe took %s", waited)
 		}
 
@@ -78,7 +80,7 @@ func TestWakeRecoverySurvivesTransientHTTPError(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		var sleep atomic.Int64
-		monitor := watchConnection(ctx, func() (time.Duration, bool) { return time.Duration(sleep.Load()), true }, simulatedAvailablePath)
+		monitor := netwatch.Watch(ctx, func() (time.Duration, bool) { return time.Duration(sleep.Load()), true }, simulatedAvailablePath)
 		recovery := &sessionRecovery{monitor: monitor}
 		events := make(chan sessionEvent, 16)
 		done := make(chan error, 1)
@@ -126,8 +128,8 @@ func TestWakeRecoveryDiscardsInFlightProbe(t *testing.T) {
 		var probes int
 		done := make(chan error, 1)
 		go func() {
-			done <- watchSOCKSHealth(ctx, &sessionRecovery{monitor: connectionMonitor{events: wakes, sample: func() connectionSnapshot {
-				return connectionSnapshot{pathAvailable: true, pathReadable: true, valid: true}
+			done <- watchSOCKSHealth(ctx, &sessionRecovery{monitor: netwatch.Monitor{Events: wakes, Sample: func() netwatch.Snapshot {
+				return netwatch.Snapshot{PathAvailable: true, PathReadable: true, Valid: true}
 			}}}, func(event sessionEvent, _ uint64) { events <- event }, func() {},
 				func(context.Context) error { return nil }, func(ctx context.Context) sessionEvent {
 					probes++
@@ -155,8 +157,8 @@ func TestWakeRecoveryChecksLocalWhenHTTPDisabled(t *testing.T) {
 		wakes <- struct{}{}
 		broken := errors.New("fixture SOCKS listener is unresponsive")
 		start := time.Now()
-		err := watchSOCKSHealth(t.Context(), &sessionRecovery{monitor: connectionMonitor{events: wakes, sample: func() connectionSnapshot {
-			return connectionSnapshot{pathAvailable: true, pathReadable: true, valid: true}
+		err := watchSOCKSHealth(t.Context(), &sessionRecovery{monitor: netwatch.Monitor{Events: wakes, Sample: func() netwatch.Snapshot {
+			return netwatch.Snapshot{PathAvailable: true, PathReadable: true, Valid: true}
 		}}}, func(event sessionEvent, _ uint64) {
 			t.Fatalf("unexpected HTTP status: %+v", event)
 		}, func() {}, func(context.Context) error { return broken }, nil)
@@ -185,8 +187,8 @@ func TestWakeRecoverySamplesBeforeAcceptingProbe(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		var sleep atomic.Int64
-		monitor := watchConnection(ctx, func() (time.Duration, bool) { return time.Duration(sleep.Load()), true }, simulatedAvailablePath)
-		result := runTrafficProbe(ctx, monitor, monitor.sample(), func(context.Context) sessionEvent {
+		monitor := netwatch.Watch(ctx, func() (time.Duration, bool) { return time.Duration(sleep.Load()), true }, simulatedAvailablePath)
+		result := runTrafficProbe(ctx, monitor, monitor.Sample(), func(context.Context) sessionEvent {
 			sleep.Store(int64(time.Minute))
 			return sessionEvent{online, "stale HTTP 204"}
 		})
@@ -203,7 +205,7 @@ func TestWakeRecoveryKeepsCheckingAfterRestartBudget(t *testing.T) {
 		var sleep atomic.Int64
 		var trafficRestored atomic.Bool
 		var starts atomic.Int32
-		monitor := watchConnection(ctx, func() (time.Duration, bool) { return time.Duration(sleep.Load()), true }, simulatedAvailablePath)
+		monitor := netwatch.Watch(ctx, func() (time.Duration, bool) { return time.Duration(sleep.Load()), true }, simulatedAvailablePath)
 		state := &sessionRecovery{monitor: monitor}
 		events := make(chan sessionEvent, 16)
 		emit := func(event sessionEvent) { events <- event }
@@ -242,8 +244,8 @@ func TestWakeRecoveryKeepsCheckingAfterRestartBudget(t *testing.T) {
 	})
 }
 
-func simulatedAvailablePath() (networkPath, bool) {
-	return networkPath{available: true}, true
+func simulatedAvailablePath() (netwatch.Path, bool) {
+	return netwatch.Path{Available: true}, true
 }
 
 func TestNetworkRecoveryWiFiToHotspotWithDelayedDNS(t *testing.T) {
@@ -251,11 +253,11 @@ func TestNetworkRecoveryWiFiToHotspotWithDelayedDNS(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		var path atomic.Value
-		path.Store(networkPath{key: "wifi", available: true})
+		path.Store(netwatch.Path{Key: "wifi", Available: true})
 		var dnsReady atomic.Bool
 		var starts, probes atomic.Int32
-		monitor := watchConnection(ctx, func() (time.Duration, bool) { return 0, true }, func() (networkPath, bool) {
-			return path.Load().(networkPath), true
+		monitor := netwatch.Watch(ctx, func() (time.Duration, bool) { return 0, true }, func() (netwatch.Path, bool) {
+			return path.Load().(netwatch.Path), true
 		})
 		recovery := &sessionRecovery{monitor: monitor}
 		events := make(chan sessionEvent, 16)
@@ -267,7 +269,7 @@ func TestNetworkRecoveryWiFiToHotspotWithDelayedDNS(t *testing.T) {
 				return true, watchSOCKSHealth(ctx, state, func(e sessionEvent, _ uint64) { emit(e) }, stable,
 					func(context.Context) error { return nil }, func(context.Context) sessionEvent {
 						probes.Add(1)
-						if path.Load().(networkPath).key == "wifi" || dnsReady.Load() {
+						if path.Load().(netwatch.Path).Key == "wifi" || dnsReady.Load() {
 							return sessionEvent{online, "HTTP 204"}
 						}
 						return sessionEvent{unreachable, "fixture DNS timeout"}
@@ -275,7 +277,7 @@ func TestNetworkRecoveryWiFiToHotspotWithDelayedDNS(t *testing.T) {
 			})
 		}()
 		expectHealthState(t, events, online)
-		path.Store(networkPath{})
+		path.Store(netwatch.Path{})
 		if event := expectHealthState(t, events, checking); event.Detail != "Waiting for a network route" {
 			t.Fatalf("unexpected offline status: %+v", event)
 		}
@@ -288,12 +290,12 @@ func TestNetworkRecoveryWiFiToHotspotWithDelayedDNS(t *testing.T) {
 		}
 
 		hotspotAt := time.Now()
-		path.Store(networkPath{key: "hotspot", available: true})
+		path.Store(netwatch.Path{Key: "hotspot", Available: true})
 		expectHealthState(t, events, checking)
 		if event := expectHealthState(t, events, checking); event.Detail != "Waiting for traffic on the new network" {
 			t.Fatalf("DNS delay was handled as a permanent failure: %+v", event)
 		}
-		if waited := time.Since(hotspotAt); waited > connectionPollInterval {
+		if waited := time.Since(hotspotAt); waited > netwatch.PollInterval {
 			t.Fatalf("first hotspot probe took %s", waited)
 		}
 		time.Sleep(2 * degradedProbeInterval)
@@ -313,7 +315,7 @@ func TestNetworkRecoveryWiFiToHotspotWithDelayedDNS(t *testing.T) {
 		if got := starts.Load(); got != 1 {
 			t.Fatalf("did not preserve the original core: %d attempts", got)
 		}
-		if monitor.sample().wakes != 0 {
+		if monitor.Sample().Wakes != 0 {
 			t.Fatal("the test must recover without a sleep event")
 		}
 		cancel()
@@ -328,16 +330,16 @@ func TestConnectionMonitorRejectsVerificationFromPreviousPath(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		var path atomic.Value
-		path.Store(networkPath{key: "wifi", available: true})
-		monitor := watchConnection(ctx, func() (time.Duration, bool) { return 0, true }, func() (networkPath, bool) {
-			return path.Load().(networkPath), true
+		path.Store(netwatch.Path{Key: "wifi", Available: true})
+		monitor := netwatch.Watch(ctx, func() (time.Duration, bool) { return 0, true }, func() (netwatch.Path, bool) {
+			return path.Load().(netwatch.Path), true
 		})
-		wifi := monitor.sample()
-		path.Store(networkPath{key: "hotspot", available: true})
-		if monitor.verify(wifi.generation) {
+		wifi := monitor.Sample()
+		path.Store(netwatch.Path{Key: "hotspot", Available: true})
+		if monitor.Verify(wifi.Generation) {
 			t.Fatal("accepted GET from the previous network")
 		}
-		if !monitor.verify(monitor.sample().generation) {
+		if !monitor.Verify(monitor.Sample().Generation) {
 			t.Fatal("rejected verification from the current network")
 		}
 	})
@@ -349,11 +351,11 @@ func TestNetworkRecoveryRestartsCoreAfterSettling(t *testing.T) {
 		defer cancel()
 		var hotspot atomic.Bool
 		var starts atomic.Int32
-		monitor := watchConnection(ctx, func() (time.Duration, bool) { return 0, true }, func() (networkPath, bool) {
+		monitor := netwatch.Watch(ctx, func() (time.Duration, bool) { return 0, true }, func() (netwatch.Path, bool) {
 			if hotspot.Load() {
-				return networkPath{key: "hotspot", available: true}, true
+				return netwatch.Path{Key: "hotspot", Available: true}, true
 			}
-			return networkPath{key: "wifi", available: true}, true
+			return netwatch.Path{Key: "wifi", Available: true}, true
 		})
 		events := make(chan sessionEvent, 16)
 		emit := func(event sessionEvent) { events <- event }
@@ -398,17 +400,17 @@ func TestConnectionMonitorKeepsHTTPHealthWhenPathReadFails(t *testing.T) {
 		defer cancel()
 		var readable atomic.Bool
 		readable.Store(true)
-		monitor := watchConnection(ctx, func() (time.Duration, bool) { return 0, true }, func() (networkPath, bool) {
-			return networkPath{key: "wifi", available: true}, readable.Load()
+		monitor := netwatch.Watch(ctx, func() (time.Duration, bool) { return 0, true }, func() (netwatch.Path, bool) {
+			return netwatch.Path{Key: "wifi", Available: true}, readable.Load()
 		})
 		readable.Store(false)
-		result := runTrafficProbe(ctx, monitor, monitor.sample(), func(context.Context) sessionEvent {
+		result := runTrafficProbe(ctx, monitor, monitor.Sample(), func(context.Context) sessionEvent {
 			return sessionEvent{online, "HTTP 204"}
 		})
 		if result.event.State != online {
 			t.Fatalf("route read failure hid a healthy HTTP result: %+v", result)
 		}
-		if monitor.verify(result.generation) {
+		if monitor.Verify(result.generation) {
 			t.Fatal("promoted a candidate without a readable current path")
 		}
 	})

@@ -9,6 +9,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"oretrace/internal/netwatch"
 )
 
 func TestFastResumeWakeAndLateWiFi(t *testing.T) {
@@ -18,10 +20,10 @@ func TestFastResumeWakeAndLateWiFi(t *testing.T) {
 		var sleep atomic.Int64
 		var offline, dnsDelayed atomic.Bool
 		hints := make(chan struct{}, 1)
-		monitor := watchConnectionSignals(ctx, func() (time.Duration, bool) {
+		monitor := netwatch.WatchSignals(ctx, func() (time.Duration, bool) {
 			return time.Duration(sleep.Load()), true
-		}, func() (networkPath, bool) {
-			return networkPath{available: !offline.Load()}, true
+		}, func() (netwatch.Path, bool) {
+			return netwatch.Path{Available: !offline.Load()}, true
 		}, hints)
 		events := make(chan sessionEvent, 16)
 		journal := &resumeJournal{}
@@ -74,7 +76,7 @@ func TestFastResumeLateDNSOnSameRoute(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		hints := make(chan struct{}, 1)
-		monitor := watchConnectionSignals(ctx, func() (time.Duration, bool) { return 0, true }, simulatedAvailablePath, hints)
+		monitor := netwatch.WatchSignals(ctx, func() (time.Duration, bool) { return 0, true }, simulatedAvailablePath, hints)
 		recovery := &sessionRecovery{monitor: monitor, inRecovery: true}
 		var ready atomic.Bool
 		var checks atomic.Int32
@@ -114,7 +116,7 @@ func TestFastResumeStalledGET(t *testing.T) {
 		defer cancel()
 		var sleep atomic.Int64
 		hints := make(chan struct{}, 1)
-		monitor := watchConnectionSignals(ctx, func() (time.Duration, bool) {
+		monitor := netwatch.WatchSignals(ctx, func() (time.Duration, bool) {
 			return time.Duration(sleep.Load()), true
 		}, simulatedAvailablePath, hints)
 		events := make(chan sessionEvent, 16)
@@ -147,8 +149,8 @@ func TestFastResumeRequiresFullTimeoutBeforeReplacingStuckCore(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		wake := make(chan struct{}, 1)
 		wake <- struct{}{}
-		monitor := connectionMonitor{events: wake, sample: func() connectionSnapshot {
-			return connectionSnapshot{valid: true, pathAvailable: true, pathReadable: true, wakes: 1}
+		monitor := netwatch.Monitor{Events: wake, Sample: func() netwatch.Snapshot {
+			return netwatch.Snapshot{Valid: true, PathAvailable: true, PathReadable: true, Wakes: 1}
 		}}
 		start := time.Now()
 		fullChecks := 0
@@ -173,7 +175,7 @@ func TestFastResumeRequiresFullTimeoutBeforeReplacingStuckCore(t *testing.T) {
 func TestResumeJournalKeepsBoundedPrivateTimings(t *testing.T) {
 	j := &resumeJournal{dir: t.TempDir()}
 	for range 10 {
-		j.change(time.Now(), true, connectionSnapshot{pathReadable: true})
+		j.change(time.Now(), true, netwatch.Snapshot{PathReadable: true})
 		for range 60 {
 			j.probed(time.Now(), probedTraffic{event: sessionEvent{unreachable, "private-profile-url"}})
 		}

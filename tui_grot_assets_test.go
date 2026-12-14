@@ -1,8 +1,6 @@
 package main
 
 import (
-	"oretrace/internal/config"
-
 	"image"
 	"image/color"
 	"strings"
@@ -10,6 +8,8 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
+	"oretrace/internal/config"
 )
 
 func TestGrotMovesExistingButtonPlacement(t *testing.T) {

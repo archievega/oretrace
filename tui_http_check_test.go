@@ -1,8 +1,6 @@
 package main
 
 import (
-	"oretrace/internal/config"
-
 	"context"
 	"fmt"
 	"net/http"
@@ -18,6 +16,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"oretrace/internal/config"
 )
 
 func TestHTTPCheckDetailsShowOnlyLatencyOnSuccess(t *testing.T) {

@@ -9,6 +9,7 @@ import (
 
 	"oretrace/internal/ipc"
 	"oretrace/internal/library"
+	"oretrace/internal/netwatch"
 )
 
 // Only expose the display fields. Profiles can contain credentials and entire
@@ -27,7 +28,7 @@ type trayUpdate struct {
 
 type trayNetwork struct {
 	signals <-chan struct{}
-	read    func() (networkPath, bool)
+	read    func() (netwatch.Path, bool)
 	helper  func() (bool, error)
 }
 
@@ -44,7 +45,7 @@ type traySession struct {
 	retry                   <-chan time.Time
 	retries                 int
 	nextAttempt             time.Time
-	lastPath                networkPath
+	lastPath                netwatch.Path
 	network                 trayNetwork
 	library                 *trayLibrary
 }
@@ -158,7 +159,7 @@ func (s *traySession) scheduleReconnect() {
 	if s.retries == 1 && s.network.read != nil {
 		s.lastPath, _ = s.network.read()
 	}
-	s.retry = time.After(min(delay, connectionPollInterval))
+	s.retry = time.After(min(delay, netwatch.PollInterval))
 }
 
 func (s *traySession) wake() {
@@ -178,21 +179,21 @@ func (s *traySession) checkReconnect() {
 	}
 	if s.signingIn {
 		s.Event.Detail = "VPN off · waiting for Wi-Fi sign-in"
-		s.retry = time.After(connectionPollInterval)
+		s.retry = time.After(netwatch.PollInterval)
 		return
 	}
 	path, readable := s.network.read()
-	changed := readable && path.available && path != s.lastPath
+	changed := readable && path.Available && path != s.lastPath
 	if readable {
 		s.lastPath = path
 	}
-	if readable && !path.available {
+	if readable && !path.Available {
 		s.Event.Detail = "VPN off · waiting for network"
-		s.retry = time.After(connectionPollInterval)
+		s.retry = time.After(netwatch.PollInterval)
 		return
 	}
 	if delay := time.Until(s.nextAttempt); delay > 0 && !changed {
-		s.retry = time.After(min(delay, connectionPollInterval))
+		s.retry = time.After(min(delay, netwatch.PollInterval))
 		return
 	}
 	s.reconnect(s.network.helper)

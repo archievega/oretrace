@@ -1,14 +1,14 @@
 package main
 
 import (
-	"oretrace/internal/config"
-
 	"fmt"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"oretrace/internal/config"
 )
 
 func TestHomePortalLoops(t *testing.T) {

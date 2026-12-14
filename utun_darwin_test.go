@@ -28,6 +28,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"oretrace/internal/library"
+	"oretrace/internal/netwatch"
 )
 
 func TestTUNChoiceAndPortal(t *testing.T) {
@@ -259,8 +260,8 @@ func TestUTUNPacketRoundTrip(t *testing.T) {
 func TestVerifiedTUNSurvivesLongOutageAfterCoreReplacement(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		dev := &utunDevice{done: make(chan struct{})}
-		state := &sessionRecovery{monitor: connectionMonitor{sample: func() connectionSnapshot {
-			return connectionSnapshot{valid: true, pathAvailable: true, pathReadable: true}
+		state := &sessionRecovery{monitor: netwatch.Monitor{Sample: func() netwatch.Snapshot {
+			return netwatch.Snapshot{Valid: true, PathAvailable: true, PathReadable: true}
 		}}}
 		for _, delay := range []time.Duration{0, time.Minute} {
 			ctx, cancel := context.WithCancel(t.Context())
@@ -290,8 +291,8 @@ func TestUTUNInitialFailureAndHelperLoss(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 			defer cancel()
 			dev := &utunDevice{done: make(chan struct{})}
-			monitor := connectionMonitor{sample: func() connectionSnapshot {
-				return connectionSnapshot{valid: true, pathAvailable: true, pathReadable: true}
+			monitor := netwatch.Monitor{Sample: func() netwatch.Snapshot {
+				return netwatch.Snapshot{Valid: true, PathAvailable: true, PathReadable: true}
 			}}
 			if tc.lost {
 				close(dev.done)

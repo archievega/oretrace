@@ -5,9 +5,9 @@ import (
 	"errors"
 	"slices"
 
-	"oretrace/internal/library"
-
 	tea "charm.land/bubbletea/v2"
+
+	"oretrace/internal/library"
 )
 
 type tuiSession struct {

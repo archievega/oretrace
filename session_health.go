@@ -1,8 +1,6 @@
 package main
 
 import (
-	"oretrace/internal/config"
-
 	"bytes"
 	"context"
 	"crypto/tls"
@@ -14,6 +12,9 @@ import (
 	"net/url"
 	"syscall"
 	"time"
+
+	"oretrace/internal/config"
+	"oretrace/internal/netwatch"
 )
 
 const (
@@ -71,12 +72,12 @@ func watchSOCKSHealth(ctx context.Context, recovery *sessionRecovery, emit func(
 	defer timer.Stop()
 	handleChange := func() {
 		successes, failures = 0, 0
-		snapshot := recovery.monitor.sample()
+		snapshot := recovery.monitor.Sample()
 		checkAfterChange = true
 		publish(sessionEvent{checking, recovery.onChange(snapshot)}, 0)
 		delay := time.Duration(0)
-		if !snapshot.valid || !snapshot.pathReadable {
-			delay = connectionPollInterval
+		if !snapshot.Valid || !snapshot.PathReadable {
+			delay = netwatch.PollInterval
 		}
 		timer.Reset(delay)
 	}
@@ -107,10 +108,10 @@ func watchSOCKSHealth(ctx context.Context, recovery *sessionRecovery, emit func(
 			// Recheck the retained route after a normal rejection.
 			timer.Reset(0)
 			continue
-		case <-recovery.monitor.events:
+		case <-recovery.monitor.Events:
 			handleChange()
 			continue
-		case hint := <-recovery.monitor.hints:
+		case hint := <-recovery.monitor.Hints:
 			// DNS can become usable without a new gateway. Shorten a long
 			// wait without resetting the failure streak or cancelling a GET.
 			if recovery.inRecovery && hint.Sub(lastProbe) >= time.Second {
@@ -122,8 +123,8 @@ func watchSOCKSHealth(ctx context.Context, recovery *sessionRecovery, emit func(
 		if ctx.Err() != nil {
 			break
 		}
-		before := recovery.monitor.sample()
-		if checkAfterChange || !before.pathAvailable {
+		before := recovery.monitor.Sample()
+		if checkAfterChange || !before.PathAvailable {
 			if err := checkLocal(ctx); err != nil {
 				return err
 			}
@@ -148,7 +149,7 @@ func watchSOCKSHealth(ctx context.Context, recovery *sessionRecovery, emit func(
 		interval := healthyProbeInterval
 		switch {
 		case event.State == "":
-			interval = connectionPollInterval
+			interval = netwatch.PollInterval
 		case event.State == online:
 			recovery.inRecovery, recovery.routeTries = false, 0
 			recovery.settleUntil, recovery.fastUntil = time.Time{}, time.Time{}
@@ -157,7 +158,7 @@ func watchSOCKSHealth(ctx context.Context, recovery *sessionRecovery, emit func(
 			if successes == stableProbeCount {
 				stable()
 			}
-		case event.State == unreachable && !before.pathAvailable:
+		case event.State == unreachable && !before.PathAvailable:
 			// A specific route can still work without a default. Probe it
 			// periodically, but never restart based on these failures.
 			successes, failures = 0, 0
@@ -210,7 +211,7 @@ func watchLocalSOCKS(ctx context.Context, recovery *sessionRecovery, stable func
 	for ctx.Err() == nil {
 		select {
 		case <-ctx.Done():
-		case <-recovery.monitor.events:
+		case <-recovery.monitor.Events:
 			successes = 0
 			timer.Reset(0)
 			continue
@@ -237,9 +238,9 @@ type probedTraffic struct {
 	interrupted bool
 }
 
-func runTrafficProbe(ctx context.Context, monitor connectionMonitor, before connectionSnapshot, probe healthProbe) probedTraffic {
+func runTrafficProbe(ctx context.Context, monitor netwatch.Monitor, before netwatch.Snapshot, probe healthProbe) probedTraffic {
 	select {
-	case <-monitor.events:
+	case <-monitor.Events:
 		return probedTraffic{interrupted: true}
 	default:
 	}
@@ -247,12 +248,12 @@ func runTrafficProbe(ctx context.Context, monitor connectionMonitor, before conn
 	defer cancel()
 	done := make(chan probedTraffic, 1)
 	go func() {
-		done <- probedTraffic{event: probe(probeCtx), generation: before.generation}
+		done <- probedTraffic{event: probe(probeCtx), generation: before.Generation}
 	}()
 
 	var result probedTraffic
 	select {
-	case <-monitor.events:
+	case <-monitor.Events:
 		cancel()
 		<-done
 		return probedTraffic{interrupted: true}
@@ -260,16 +261,16 @@ func runTrafficProbe(ctx context.Context, monitor connectionMonitor, before conn
 	}
 
 	// Sample again in case the request beat the next scheduled poll.
-	after := monitor.sample()
+	after := monitor.Sample()
 	select {
-	case <-monitor.events:
+	case <-monitor.Events:
 		return probedTraffic{interrupted: true}
 	default:
 	}
-	if after.generation != before.generation {
+	if after.Generation != before.Generation {
 		return probedTraffic{interrupted: true}
 	}
-	if result.event.State == online && (!before.valid || !after.valid) {
+	if result.event.State == online && (!before.Valid || !after.Valid) {
 		// The watcher retries without publishing a verification time.
 		return probedTraffic{}
 	}

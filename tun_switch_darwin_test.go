@@ -17,19 +17,20 @@ import (
 	"golang.org/x/net/dns/dnsmessage"
 
 	"oretrace/internal/library"
+	"oretrace/internal/netwatch"
 )
 
 func TestTUNSwitchGate(t *testing.T) {
 	for _, scenario := range []string{"ok", "bad GET", "changed before commit", "changed during verification", "bad final GET"} {
 		t.Run(scenario, func(t *testing.T) {
-			current := connectionSnapshot{valid: true, pathReadable: true, pathAvailable: true, generation: 1}
-			m := connectionMonitor{sample: func() connectionSnapshot { return current }, verify: func(g uint64) bool { return current.generation == g }}
+			current := netwatch.Snapshot{Valid: true, PathReadable: true, PathAvailable: true, Generation: 1}
+			m := netwatch.Monitor{Sample: func() netwatch.Snapshot { return current }, Verify: func(g uint64) bool { return current.Generation == g }}
 			var actions []string
 			e, err := switchTUN(t.Context(), m, func(c coreChange) bool { actions = append(actions, c.Action); return true },
 				func(context.Context) (coreChange, error) { return coreChange{Action: "stage"}, nil },
 				func(context.Context) error {
 					if scenario == "changed before commit" {
-						current.generation++
+						current.Generation++
 					}
 					if scenario == "bad GET" {
 						return io.EOF
@@ -38,7 +39,7 @@ func TestTUNSwitchGate(t *testing.T) {
 				},
 				func(context.Context) sessionEvent {
 					if scenario == "changed during verification" {
-						current.generation++
+						current.Generation++
 					}
 					if scenario == "bad final GET" {
 						return sessionEvent{State: unreachable}
@@ -60,7 +61,7 @@ func TestTUNSwitchGate(t *testing.T) {
 
 func TestTUNSwitchWakeCancelsCheck(t *testing.T) {
 	events := make(chan struct{}, 1)
-	r := sessionRecovery{monitor: connectionMonitor{events: events}}
+	r := sessionRecovery{monitor: netwatch.Monitor{Events: events}}
 	r.switchProfile = func(ctx context.Context, _ profile) (sessionEvent, error) {
 		events <- struct{}{}
 		<-ctx.Done()

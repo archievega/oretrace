@@ -1,12 +1,13 @@
 package main
 
 import (
-	tea "charm.land/bubbletea/v2"
 	"encoding/json"
 	"net"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	tea "charm.land/bubbletea/v2"
 )
 
 func TestTraySlowControlPeer(t *testing.T) {

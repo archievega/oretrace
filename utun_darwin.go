@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"oretrace/geo"
+	"oretrace/internal/netwatch"
 )
 
 const workerLineLimit = 8 << 20
@@ -242,7 +243,7 @@ func superviseOwnedUTUN(ctx context.Context, cfg runOptions, p profile, emit fun
 		recovery.journal = journal
 		recovery.requests = cfg.tunSwitch
 		recovery.activate = func(next, fresh profile) { p, pinned = next, fresh }
-		recovery.refreshEndpoints = func(check context.Context, path networkPath) func() {
+		recovery.refreshEndpoints = func(check context.Context, path netwatch.Path) func() {
 			fresh, err := refreshTUNEndpoints(check, p, path)
 			if err != nil || !hasNewEndpoint(pinned, fresh) {
 				return nil
