@@ -221,7 +221,7 @@ while true; do sleep 0.05; done
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { c.Close() })
-		v := &trayView{c, json.NewDecoder(c)}
+		v := &trayView{Conn: c, reader: json.NewDecoder(c)}
 		if err = v.send(trayRequest{Action: "attach"}); err != nil {
 			t.Fatal(err)
 		}

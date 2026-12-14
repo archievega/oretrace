@@ -26,7 +26,8 @@ type trayRequest struct {
 // requests can change the lifetime of the tunnel.
 type trayView struct {
 	net.Conn
-	reader *json.Decoder
+	reader   *json.Decoder
+	requests chan trayRequest
 }
 
 func (v *trayView) send(req trayRequest) error {
@@ -88,7 +89,7 @@ func trayCommand(ctx context.Context, cfg settings, directory string, args []str
 		return errors.New("menu bar unavailable · run oretrace-tray to start it")
 	}
 	defer conn.Close()
-	v := &trayView{conn, json.NewDecoder(conn)}
+	v := &trayView{Conn: conn, reader: json.NewDecoder(conn)}
 	_ = conn.SetReadDeadline(time.Now().Add(4 * time.Second))
 	if err = v.send(trayRequest{Action: action}); err != nil {
 		return err
@@ -107,6 +108,8 @@ func trayCommand(ctx context.Context, cfg settings, directory string, args []str
 			return err
 		}
 		cfg.tun = true
+		stopSender := v.startSender()
+		defer stopSender()
 		return runTUIView(ctx, cfg, directory, profiles, in, out, v, initial)
 	}
 	if action == "status" {

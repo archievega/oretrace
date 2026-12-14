@@ -1,0 +1,58 @@
+package main
+
+import (
+	tea "charm.land/bubbletea/v2"
+	"encoding/json"
+	"net"
+	"testing"
+	"time"
+)
+
+func TestTraySlowControlPeer(t *testing.T) {
+	a, b := net.Pipe()
+	defer a.Close()
+	defer b.Close()
+	v := &trayView{Conn: a}
+	stop := v.startSender()
+	defer stop()
+	var m tuiModel
+	m.tray = v
+	connect := trayRequest{Action: "connect", ID: "fi"}
+	disconnect := trayRequest{Action: "disconnect"}
+	start := time.Now()
+	m.request(connect)
+	m.request(disconnect)
+	next, _ := m.Update(tea.WindowSizeMsg{Width: 95, Height: 32})
+	if time.Since(start) > 500*time.Millisecond || next.(tuiModel).width != 95 {
+		t.Fatal("stalled peer blocked resize")
+	}
+	_ = b.SetReadDeadline(time.Now().Add(2 * time.Second))
+	dec := json.NewDecoder(b)
+	for _, want := range []trayRequest{connect, disconnect} {
+		var got trayRequest
+		if err := dec.Decode(&got); err != nil || got != want {
+			t.Fatalf("got %+v (%v), want %+v", got, err, want)
+		}
+	}
+}
+func TestTrayDisconnectReserved(t *testing.T) {
+	var m tuiModel
+	q := make(chan trayRequest, trayQueueSize+1)
+	m.tray = &trayView{requests: q}
+	for range trayQueueSize + 1 {
+		m.request(trayRequest{Action: "connect"})
+	}
+	if m.switchNote == "" || len(q) != trayQueueSize {
+		t.Fatal("missing backpressure")
+	}
+	m.request(trayRequest{Action: "disconnect"})
+	m.request(trayRequest{Action: "disconnect"})
+	for range trayQueueSize {
+		if (<-q).Action != "connect" {
+			t.Fatal("reordered connect")
+		}
+	}
+	if len(q) != 1 || (<-q).Action != "disconnect" {
+		t.Fatal("lost disconnect")
+	}
+}
