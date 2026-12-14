@@ -1,5 +1,8 @@
 # Oretrace on macOS
 
+For a first installation with the menu bar, follow the [macOS quick start](../README.md#install-on-macos).
+The notes below cover standalone builds, permissions and troubleshooting.
+
 ## Native TUN
 
 From the Go module directory on macOS with Command Line Tools installed, run
@@ -52,7 +55,9 @@ authorization to upgrade the TUN owner and archives any previously staged
 `oretrace-next` in the backup directory. If authorization fails, the current
 client remains installed.
 
-On this Mac the existing `~/.local/bin/oretrace` launcher promotes
+**Legacy launcher only.** Skip this paragraph for the symlink installed by
+the quick start. Some development installations use a wrapper at
+`~/.local/bin/oretrace` that promotes
 `oretrace-next` only after a successful `helper install`. Stage a build with
 `sh macos/utun/stage.sh`. After disconnecting, run `oretrace helper install`.
 For an ordinary update it checks the approved owner and keeps both it and
