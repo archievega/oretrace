@@ -32,7 +32,7 @@ import (
 
 func TestTUNChoiceAndPortal(t *testing.T) {
 	m := tuiModel{
-		config:      settings{systemProxy: true},
+		config:      runOptions{systemProxy: true},
 		tuiLibrary:  tuiLibrary{home: true},
 		tuiSession:  tuiSession{state: sessionEvent{State: offline}},
 		tuiViewport: tuiViewport{width: 120, height: 26},

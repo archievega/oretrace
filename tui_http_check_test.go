@@ -1,6 +1,8 @@
 package main
 
 import (
+	"oretrace/internal/config"
+
 	"context"
 	"fmt"
 	"net/http"
@@ -86,7 +88,7 @@ func TestHTTPCheckParallelLocalCores(t *testing.T) {
 	results := make(chan profileHTTPCheck, len(profiles))
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
-	runProfileHTTPChecks(ctx, settings{Xray: xray, ProbeURL: server.URL}, profiles, func(r profileHTTPCheck) { results <- r })
+	runProfileHTTPChecks(ctx, runOptions{Settings: config.Settings{Xray: xray, ProbeURL: server.URL}}, profiles, func(r profileHTTPCheck) { results <- r })
 	close(results)
 	seen := map[string]bool{}
 	for r := range results {
@@ -126,7 +128,7 @@ func TestHTTPCheckSelectedProfiles(t *testing.T) {
 	blocked := []byte(`{"protocol":"blackhole"}`)
 	invalid := []byte(`{"protocol":"invalid-oretrace-fixture"}`)
 	m := tuiModel{
-		ctx: ctx, workers: &workers, config: settings{Xray: xray, ProbeURL: server.URL + "/check"},
+		ctx: ctx, workers: &workers, config: runOptions{Settings: config.Settings{Xray: xray, ProbeURL: server.URL + "/check"}},
 		tuiLibrary: tuiLibrary{
 			profiles: []profile{
 				{ID: "duplicate-a", Name: "Visible", Endpoint: sharedAddress, Outbound: direct, CollectionID: "one", Group: "One"},

@@ -47,7 +47,7 @@ func TestSystemProxyKeepsPublicRelayAndJournalThroughRetry(t *testing.T) {
 			func(ctx context.Context, update func(socksSwitchEvent), restore func() error) error {
 				options := socksHandoffOptions{
 					beforeClose: restore,
-					launch: func(ctx context.Context, _ settings, p profile, emit func(sessionEvent, *socksRoute)) error {
+					launch: func(ctx context.Context, _ runOptions, p profile, emit func(sessionEvent, *socksRoute)) error {
 						return simulateBackend(ctx, p, nil, func(status sessionEvent, route *socksRoute) {
 							if status.State != online {
 								return
@@ -72,7 +72,7 @@ func TestSystemProxyKeepsPublicRelayAndJournalThroughRetry(t *testing.T) {
 						})
 					},
 				}
-				return serveSOCKSHandoff(ctx, settings{systemProxy: true}, profile{ID: "de", Name: "DE"}, nil, listener, options, update)
+				return serveSOCKSHandoff(ctx, runOptions{systemProxy: true}, profile{ID: "de", Name: "DE"}, nil, listener, options, update)
 			})
 	}()
 	if e := awaitSimulation(t, testCtx, events); e.State != online {

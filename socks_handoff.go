@@ -27,7 +27,7 @@ type socksBackendEvent struct {
 	route   *socksRoute
 }
 
-type runSOCKSBackend func(context.Context, settings, profile, func(sessionEvent, *socksRoute)) error
+type runSOCKSBackend func(context.Context, runOptions, profile, func(sessionEvent, *socksRoute)) error
 
 const profileSwitchTimeout = 90 * time.Second
 
@@ -37,7 +37,7 @@ type socksHandoffOptions struct {
 	beforeClose      func() error
 }
 
-func runSOCKSHandoff(ctx context.Context, cfg settings, p profile, requests <-chan profile, emit func(socksSwitchEvent), beforeClose func() error) error {
+func runSOCKSHandoff(ctx context.Context, cfg runOptions, p profile, requests <-chan profile, emit func(socksSwitchEvent), beforeClose func() error) error {
 	lock, err := lockSOCKSPort(ctx, cfg.SOCKSPort)
 	if err != nil {
 		return err
@@ -58,7 +58,7 @@ func runSOCKSHandoff(ctx context.Context, cfg settings, p profile, requests <-ch
 	}, emit)
 }
 
-func serveSOCKSHandoff(ctx context.Context, cfg settings, p profile, requests <-chan profile, listener *net.TCPListener, options socksHandoffOptions, emit func(socksSwitchEvent)) (err error) {
+func serveSOCKSHandoff(ctx context.Context, cfg runOptions, p profile, requests <-chan profile, listener *net.TCPListener, options socksHandoffOptions, emit func(socksSwitchEvent)) (err error) {
 	workerParent := ctx
 	if options.beforeClose != nil {
 		// Restore the system proxy before closing the listener or its routes.
@@ -215,7 +215,7 @@ func (r *socksRoute) readyForHandoff() bool {
 	return r.verifyConnection(r.verifiedAt) && r.ctx.Err() == nil
 }
 
-func serveXraySOCKSBackend(ctx context.Context, cfg settings, p profile, emit func(sessionEvent, *socksRoute)) error {
+func serveXraySOCKSBackend(ctx context.Context, cfg runOptions, p profile, emit func(sessionEvent, *socksRoute)) error {
 	var address net.TCPAddr
 	for range 4 {
 		reservation, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
@@ -236,7 +236,7 @@ func serveXraySOCKSBackend(ctx context.Context, cfg settings, p profile, emit fu
 	return errors.New("could not reserve a private SOCKS5 port")
 }
 
-func superviseXraySOCKSBackend(ctx context.Context, cfg settings, p profile, address net.TCPAddr, emit func(sessionEvent, *socksRoute)) error {
+func superviseXraySOCKSBackend(ctx context.Context, cfg runOptions, p profile, address net.TCPAddr, emit func(sessionEvent, *socksRoute)) error {
 	proxy := privateSOCKSProxy(&address)
 	config, err := marshalXrayConfig(p, cfg.ProbeURL, []xraySOCKSInbound{authenticatedSOCKSInbound(address.Port, proxy.User)})
 	if err != nil {

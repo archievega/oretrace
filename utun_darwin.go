@@ -144,7 +144,7 @@ func withUTUNCore(ctx context.Context, file *os.File, config []byte, geoDir stri
 	return observe(childCtx, control)
 }
 
-func superviseOwnedUTUN(ctx context.Context, cfg settings, p profile, emit func(sessionEvent)) (result error) {
+func superviseOwnedUTUN(ctx context.Context, cfg runOptions, p profile, emit func(sessionEvent)) (result error) {
 	if err := validateUTUN(cfg); err != nil {
 		return err
 	}
@@ -461,7 +461,7 @@ func parallelPreflight(ctx context.Context, probe func(context.Context) httpProb
 	return ctx.Err()
 }
 
-func runUTUNAttempt(ctx context.Context, cfg settings, p profile, dev *utunDevice, recovery *sessionRecovery, stable func(), emit func(sessionEvent), timings *tunStartup) (bool, error) {
+func runUTUNAttempt(ctx context.Context, cfg runOptions, p profile, dev *utunDevice, recovery *sessionRecovery, stable func(), emit func(sessionEvent), timings *tunStartup) (bool, error) {
 	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		return false, errors.New("cannot reserve private TUN check port")

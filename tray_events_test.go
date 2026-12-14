@@ -27,7 +27,7 @@ func TestTrayEventCompatibility(t *testing.T) {
 	want := []sessionEvent{{tunStarting, tunResolve}, {tunChecking, ""}, {online, "0 ms"}, {tunSwitchReady, ""}, {tunSwitched, id}, {online, "57 ms"}, {tunSwitchFailed, id}, {failed, ""}}
 	for _, typed := range []bool{false, true} {
 		var out, diag bytes.Buffer
-		report, err := connectReporter(settings{tun: true}, profile{Name: "secret", Endpoint: "secret"}, &out, &diag, typed)
+		report, err := connectReporter(runOptions{tun: true}, profile{Name: "secret", Endpoint: "secret"}, &out, &diag, typed)
 		if err != nil {
 			t.Fatal(err)
 		}

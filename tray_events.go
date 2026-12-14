@@ -143,7 +143,7 @@ func readTrayEvents(stdout, stderr io.Reader, updates chan<- trayUpdate) {
 
 // The ordinary CLI still prints the same messages on stderr. A tray-owned
 // child uses stdout for events instead, with no profile banner.
-func connectReporter(cfg settings, p profile, stdout, stderr io.Writer, structured bool) (func(sessionEvent) error, error) {
+func connectReporter(cfg runOptions, p profile, stdout, stderr io.Writer, structured bool) (func(sessionEvent) error, error) {
 	if structured {
 		enc, err := ipc.Start(stdout)
 		if err != nil {

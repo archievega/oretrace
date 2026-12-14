@@ -125,7 +125,7 @@ func burstSettings(selector []string, probeURL string) map[string]any {
 	}
 }
 
-func runSession(ctx context.Context, cfg settings, p profile, emit func(sessionEvent)) error {
+func runSession(ctx context.Context, cfg runOptions, p profile, emit func(sessionEvent)) error {
 	supervise := superviseSession
 	if cfg.tun {
 		supervise = superviseUTUN
@@ -142,7 +142,7 @@ func runSession(ctx context.Context, cfg settings, p profile, emit func(sessionE
 	return err
 }
 
-func superviseSession(ctx context.Context, cfg settings, p profile, emit func(sessionEvent)) error {
+func superviseSession(ctx context.Context, cfg runOptions, p profile, emit func(sessionEvent)) error {
 	lock, err := lockSOCKSPort(ctx, cfg.SOCKSPort)
 	if err != nil {
 		return err
@@ -162,7 +162,7 @@ func superviseSession(ctx context.Context, cfg settings, p profile, emit func(se
 	})
 }
 
-func runSessionAttempt(ctx context.Context, cfg settings, p profile, address string, emit func(sessionEvent), recovery *sessionRecovery, stable func()) (bool, error) {
+func runSessionAttempt(ctx context.Context, cfg runOptions, p profile, address string, emit func(sessionEvent), recovery *sessionRecovery, stable func()) (bool, error) {
 	// Preflight the public port with an exclusive listener. It must be released
 	// for Xray to bind, so this alone does not exclude unrelated local programs.
 	reservation, err := net.Listen("tcp4", address)
@@ -220,7 +220,7 @@ var (
 	errCoreTimeout = errors.New("Xray did not report startup within six seconds")
 )
 
-func runCoreAttempt(ctx context.Context, cfg settings, config []byte, observe func(context.Context) (bool, error)) (bool, error) {
+func runCoreAttempt(ctx context.Context, cfg runOptions, config []byte, observe func(context.Context) (bool, error)) (bool, error) {
 	coreCtx, stopCore := context.WithCancel(ctx)
 	defer stopCore()
 	started := make(chan struct{})

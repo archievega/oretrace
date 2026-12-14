@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -122,3 +123,7 @@ func ImportManualVLESS(ctx context.Context, directory, address string) (Profile,
 	p.ID = scopedID(p.CollectionID, p.ID)
 	return p, nil
 }
+
+var deviceID = regexp.MustCompile(`^[a-zA-Z0-9=-]{10,64}$`)
+
+func ValidDeviceID(id string) bool { return deviceID.MatchString(id) }

@@ -25,16 +25,16 @@ type tuiModel struct {
 	tray                *trayView
 	ctx                 context.Context
 	workers             *sync.WaitGroup
-	config              settings
+	config              runOptions
 	directory           string
 	reportShutdownError func(error)
 }
 
-func runTUI(ctx context.Context, cfg settings, directory string, profiles []profile, in io.Reader, out io.Writer) error {
+func runTUI(ctx context.Context, cfg runOptions, directory string, profiles []profile, in io.Reader, out io.Writer) error {
 	return runTUIView(ctx, cfg, directory, profiles, in, out, nil, traySnapshot{})
 }
 
-func runTUIView(ctx context.Context, cfg settings, directory string, profiles []profile, in io.Reader, out io.Writer, tray *trayView, initial traySnapshot) error {
+func runTUIView(ctx context.Context, cfg runOptions, directory string, profiles []profile, in io.Reader, out io.Writer, tray *trayView, initial traySnapshot) error {
 	appCtx, cancel := context.WithCancel(ctx)
 	var workers sync.WaitGroup
 	defer cancel()

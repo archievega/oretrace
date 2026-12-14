@@ -172,7 +172,7 @@ func (m *tuiModel) submitImport(form subscriptionInput) tea.Cmd {
 	}
 	group := library.CleanLabel(form.name)
 	hwid := strings.TrimSpace(form.hwid)
-	if hwid != "" && !deviceID.MatchString(hwid) {
+	if hwid != "" && !library.ValidDeviceID(hwid) {
 		m.libraryNote = "Enter a valid Remnawave device ID or leave it empty"
 		return nil
 	}

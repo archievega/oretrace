@@ -18,6 +18,7 @@ import (
 	"oretrace/internal/endpoint"
 
 	"golang.org/x/net/proxy"
+
 	"oretrace/internal/library"
 )
 
@@ -30,7 +31,7 @@ const (
 	tunChecking     sessionState = "Checking TUN"
 )
 
-func (cfg settings) sessionLabel(state sessionState) string {
+func (cfg runOptions) sessionLabel(state sessionState) string {
 	switch state {
 	case online:
 		if cfg.tun {
@@ -305,7 +306,7 @@ func utunSource(ip net.IP) bool {
 	return ip.Equal(net.ParseIP("198.18.0.1")) || ip.Equal(net.ParseIP("fd74:6f72:6500::1"))
 }
 
-func validateUTUN(cfg settings) error {
+func validateUTUN(cfg runOptions) error {
 	if cfg.systemProxy {
 		return errors.New("select one network mode")
 	}

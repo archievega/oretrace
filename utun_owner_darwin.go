@@ -1,6 +1,8 @@
 package main
 
 import (
+	"oretrace/internal/config"
+
 	"bufio"
 	"context"
 	"encoding/json"
@@ -123,7 +125,7 @@ type ownerEnvelope struct {
 
 // All operations in this process, including Xray, run as the normal user.
 // The client has no route, DNS, shell or file descriptor passing API.
-func runOwner(ctx context.Context, in io.Reader, out io.Writer, run func(context.Context, settings, profile, func(sessionEvent)) error) error {
+func runOwner(ctx context.Context, in io.Reader, out io.Writer, run func(context.Context, runOptions, profile, func(sessionEvent)) error) error {
 	if os.Geteuid() == 0 {
 		return errors.New("TUN owner requires a normal user")
 	}
@@ -163,7 +165,7 @@ func runOwner(ctx context.Context, in io.Reader, out io.Writer, run func(context
 	if err != nil {
 		return err
 	}
-	return run(ctx, settings{tun: true, ProbeURL: req.ProbeURL, requireOwner: true, profileDir: req.Directory, tunSwitch: requests, split: rules}, p, emit)
+	return run(ctx, runOptions{Settings: config.Settings{ProbeURL: req.ProbeURL}, tun: true, requireOwner: true, profileDir: req.Directory, tunSwitch: requests, split: rules}, p, emit)
 }
 
 func ownerMain(ctx context.Context, check bool) int {
@@ -204,7 +206,7 @@ func checkSplitSupport(ctx context.Context, client string) error {
 	return nil
 }
 
-func superviseUTUN(ctx context.Context, cfg settings, p profile, emit func(sessionEvent)) error {
+func superviseUTUN(ctx context.Context, cfg runOptions, p profile, emit func(sessionEvent)) error {
 	if err := validateUTUN(cfg); err != nil {
 		return err
 	}

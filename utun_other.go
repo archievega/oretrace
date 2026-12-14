@@ -13,7 +13,7 @@ func runUTUNWorker() int                              { return 1 }
 func guardReady() bool                                { return false }
 func serviceInstalled() (bool, error)                 { return false, nil }
 func checkSplitSupport(context.Context, string) error { return nil }
-func superviseUTUN(context.Context, settings, profile, func(sessionEvent)) error {
+func superviseUTUN(context.Context, runOptions, profile, func(sessionEvent)) error {
 	return errors.New("native utun requires macOS")
 }
 

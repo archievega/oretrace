@@ -1,6 +1,8 @@
 package main
 
 import (
+	"oretrace/internal/config"
+
 	"fmt"
 	"strings"
 	"testing"
@@ -17,7 +19,7 @@ func TestHomePortalLoops(t *testing.T) {
 			for _, state := range []sessionState{tunChecking, online} {
 				t.Run(fmt.Sprintf("%dx%d/mono=%t/%s", size[0], size[1], mono, state), func(t *testing.T) {
 					m := tuiModel{
-						config:      settings{Accent: "#52E4B0", tun: true},
+						config:      runOptions{Settings: config.Settings{Accent: "#52E4B0"}, tun: true},
 						tuiLibrary:  tuiLibrary{home: true},
 						tuiSession:  tuiSession{state: sessionEvent{State: state}},
 						tuiViewport: tuiViewport{width: size[0], height: size[1], monochrome: mono},
@@ -92,7 +94,7 @@ func TestHomePortalTimer(t *testing.T) {
 
 func TestPortalKeepsGrotPlacement(t *testing.T) {
 	m := tuiModel{
-		config:      settings{Accent: "#52E4B0"},
+		config:      runOptions{Settings: config.Settings{Accent: "#52E4B0"}},
 		tuiLibrary:  tuiLibrary{home: true},
 		tuiSession:  tuiSession{state: sessionEvent{State: online}},
 		tuiViewport: tuiViewport{width: 100, height: 26, cellWidth: 9, cellHeight: 18, menuAssets: &grotMenuAssets{}},

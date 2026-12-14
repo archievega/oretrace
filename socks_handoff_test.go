@@ -1,6 +1,8 @@
 package main
 
 import (
+	"oretrace/internal/config"
+
 	"context"
 	"errors"
 	"io"
@@ -21,7 +23,7 @@ func TestSOCKSHandoffKeepsDEUntilFIVerifies(t *testing.T) {
 	results := make(chan socksSwitchEvent, 16)
 	checks := make(chan chan bool)
 	de, fi := profile{ID: "de", Name: "DE"}, profile{ID: "fi", Name: "FI"}
-	launch := func(ctx context.Context, _ settings, p profile, emit func(sessionEvent, *socksRoute)) error {
+	launch := func(ctx context.Context, _ runOptions, p profile, emit func(sessionEvent, *socksRoute)) error {
 		if p.ID == fi.ID {
 			emit(sessionEvent{unreachable, "fixture DNS delay"}, nil)
 		}
@@ -29,7 +31,7 @@ func TestSOCKSHandoffKeepsDEUntilFIVerifies(t *testing.T) {
 	}
 	stopped := make(chan error, 1)
 	go func() {
-		stopped <- serveSOCKSHandoff(ctx, settings{ProbeURL: "http://probe.invalid"}, de, requests, listener, socksHandoffOptions{launch: launch, candidateTimeout: profileSwitchTimeout}, func(event socksSwitchEvent) {
+		stopped <- serveSOCKSHandoff(ctx, runOptions{Settings: config.Settings{ProbeURL: "http://probe.invalid"}}, de, requests, listener, socksHandoffOptions{launch: launch, candidateTimeout: profileSwitchTimeout}, func(event socksSwitchEvent) {
 			results <- event
 		})
 	}()
@@ -294,9 +296,9 @@ func TestSOCKSHandoffRejectsQueuedPreWakeVerification(t *testing.T) {
 	monitor := watchConnection(ctx, func() (time.Duration, bool) { return time.Duration(sleep.Load()), true }, simulatedAvailablePath)
 	stopped := make(chan error, 1)
 	go func() {
-		stopped <- serveSOCKSHandoff(ctx, settings{ProbeURL: "http://probe.invalid"}, de, requests, listener, socksHandoffOptions{
+		stopped <- serveSOCKSHandoff(ctx, runOptions{Settings: config.Settings{ProbeURL: "http://probe.invalid"}}, de, requests, listener, socksHandoffOptions{
 			candidateTimeout: profileSwitchTimeout,
-			launch: func(ctx context.Context, _ settings, _ profile, emit func(sessionEvent, *socksRoute)) error {
+			launch: func(ctx context.Context, _ runOptions, _ profile, emit func(sessionEvent, *socksRoute)) error {
 				backends <- backend{ctx, emit}
 				<-ctx.Done()
 				return nil
@@ -363,7 +365,7 @@ func TestSOCKSHandoffTimesOutCandidateWithoutCurrentProof(t *testing.T) {
 	stopped := make(chan error, 1)
 	options := socksHandoffOptions{
 		candidateTimeout: 250 * time.Millisecond,
-		launch: func(ctx context.Context, _ settings, p profile, emit func(sessionEvent, *socksRoute)) error {
+		launch: func(ctx context.Context, _ runOptions, p profile, emit func(sessionEvent, *socksRoute)) error {
 			return simulateBackend(ctx, p, checks, func(event sessionEvent, route *socksRoute) {
 				if p.ID == fi.ID && event.State == online {
 					route.verifyConnection = func(uint64) bool { return false }
@@ -373,7 +375,7 @@ func TestSOCKSHandoffTimesOutCandidateWithoutCurrentProof(t *testing.T) {
 		},
 	}
 	go func() {
-		stopped <- serveSOCKSHandoff(ctx, settings{ProbeURL: "http://probe.invalid"}, de, requests, listener, options,
+		stopped <- serveSOCKSHandoff(ctx, runOptions{Settings: config.Settings{ProbeURL: "http://probe.invalid"}}, de, requests, listener, options,
 			func(event socksSwitchEvent) { events <- event })
 	}()
 	awaitSimulation(t, ctx, events)
@@ -402,7 +404,7 @@ func TestTUIStopsQueuedSwitchOnProxyRollbackFailure(t *testing.T) {
 	m := tuiModel{
 		ctx:        t.Context(),
 		workers:    new(sync.WaitGroup),
-		config:     settings{systemProxy: true, ProxyHelper: "/nonexistent/oretrace-test"},
+		config:     runOptions{Settings: config.Settings{ProxyHelper: "/nonexistent/oretrace-test"}, systemProxy: true},
 		tuiLibrary: tuiLibrary{profiles: []profile{de, fi}},
 		tuiSession: tuiSession{current: &de, pending: &fi, sessionStream: events, cancel: func() {}, state: sessionEvent{State: stopping}},
 	}

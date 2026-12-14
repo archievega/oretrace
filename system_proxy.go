@@ -83,7 +83,7 @@ func resolveMacOSHelper(helper string) (string, error) {
 	return path, nil
 }
 
-func guardPlainSOCKSFromStaleProxy(ctx context.Context, cfg settings) error {
+func guardPlainSOCKSFromStaleProxy(ctx context.Context, cfg runOptions) error {
 	if runtime.GOOS != "darwin" {
 		return nil
 	}
@@ -160,7 +160,7 @@ func (p *proxySession) restore() error {
 	return nil
 }
 
-func superviseSystemProxySession(ctx context.Context, cfg settings, p profile, emit func(sessionEvent)) error {
+func superviseSystemProxySession(ctx context.Context, cfg runOptions, p profile, emit func(sessionEvent)) error {
 	helper, err := resolveMacOSHelper(cfg.ProxyHelper)
 	if err != nil {
 		return err

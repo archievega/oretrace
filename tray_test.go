@@ -322,7 +322,7 @@ while true; do sleep 0.05; done
 
 func TestTrayStatusDoesNotMoveSelection(t *testing.T) {
 	m := tuiModel{
-		tray: &trayView{}, config: settings{tun: true},
+		tray: &trayView{}, config: runOptions{tun: true},
 		tuiLibrary:  tuiLibrary{profiles: []profile{{ID: "de", Name: "DE"}, {ID: "fi", Name: "FI"}}, cursor: 1, home: true},
 		tuiViewport: tuiViewport{width: 100, height: 26},
 	}

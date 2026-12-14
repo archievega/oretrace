@@ -62,7 +62,7 @@ func TestOwnerFixture(t *testing.T) {
 	if os.Getenv("ORETRACE_OWNER_FIXTURE") != "yes" {
 		return
 	}
-	err := runOwner(t.Context(), os.Stdin, os.Stdout, func(ctx context.Context, c settings, p profile, emit func(sessionEvent)) error {
+	err := runOwner(t.Context(), os.Stdin, os.Stdout, func(ctx context.Context, c runOptions, p profile, emit func(sessionEvent)) error {
 		if !c.requireOwner || !c.tun || p.Name != "Test" {
 			return errors.New("invalid request")
 		}

@@ -37,7 +37,7 @@ func (v *trayView) send(req trayRequest) error {
 	return json.NewEncoder(v).Encode(req)
 }
 
-func trayCommand(ctx context.Context, cfg settings, directory string, args []string, in io.Reader, out io.Writer) error {
+func trayCommand(ctx context.Context, cfg runOptions, directory string, args []string, in io.Reader, out io.Writer) error {
 	if runtime.GOOS != "darwin" {
 		return errors.New("the menu bar requires macOS")
 	}
@@ -115,7 +115,7 @@ func trayCommand(ctx context.Context, cfg settings, directory string, args []str
 		return runTUIView(ctx, cfg, directory, profiles, in, out, v, initial)
 	}
 	if action == "status" {
-		fmt.Fprintln(out, strings.TrimSpace((settings{tun: true}).sessionLabel(initial.Event.State)+" "+initial.Active.Name))
+		fmt.Fprintln(out, strings.TrimSpace((runOptions{tun: true}).sessionLabel(initial.Event.State)+" "+initial.Active.Name))
 	}
 	return nil
 }
@@ -221,7 +221,7 @@ func (s *traySession) menuMessage(action string) trayMenuMessage {
 		target = s.Paused
 	}
 	return trayMenuMessage{
-		Label: (settings{tun: true}).sessionLabel(state), ID: target.ID, Name: target.Name,
+		Label: (runOptions{tun: true}).sessionLabel(state), ID: target.ID, Name: target.Name,
 		Detail: s.Event.Detail, Next: s.Next.Name, Since: s.Since, ResumeAt: s.ResumeAt,
 		Running: s.process != nil || s.retries > 0, Verified: state == online,
 		Problem: state == failed || state == unreachable || state == degraded,

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"oretrace/internal/config"
+
 	"image"
 	"image/color"
 	"strings"
@@ -133,7 +135,7 @@ func TestPortalKeepsButtonCenterOnHTTPUpdate(t *testing.T) {
 	p := profile{ID: "de", Name: "🇩🇪 Германия 3", Group: "🎄 EXAMPLE VPN 🎄"}
 	for _, h := range []int{24, 26, 28, 32} {
 		m := tuiModel{
-			config:      settings{Accent: "#52E4B0"},
+			config:      runOptions{Settings: config.Settings{Accent: "#52E4B0"}},
 			tuiLibrary:  tuiLibrary{home: true, profiles: []profile{p}},
 			tuiViewport: tuiViewport{width: 120, height: h},
 		}

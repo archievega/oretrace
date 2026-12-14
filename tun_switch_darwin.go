@@ -52,7 +52,7 @@ func checkCandidateDNS(ctx context.Context, proxy *url.URL) error {
 	return nil
 }
 
-func (r *sessionRecovery) bindSwitch(cfg settings, proxy *url.URL, control coreControl, emit func(sessionEvent), guardIP net.IP) {
+func (r *sessionRecovery) bindSwitch(cfg runOptions, proxy *url.URL, control coreControl, emit func(sessionEvent), guardIP net.IP) {
 	r.switchProfile = func(ctx context.Context, request profile) (sessionEvent, error) {
 		timing := &tunStartup{started: time.Now()}
 		outcome := "kept current"

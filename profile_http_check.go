@@ -12,11 +12,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
-
-	"oretrace/internal/library"
 )
-
-type profile = library.Profile
 
 const (
 	httpCheckWorkers   = 8
@@ -37,7 +33,7 @@ type httpCheckRoute struct {
 	proxy *url.URL
 }
 
-func runProfileHTTPChecks(ctx context.Context, cfg settings, profiles []profile, emit func(profileHTTPCheck)) {
+func runProfileHTTPChecks(ctx context.Context, cfg runOptions, profiles []profile, emit func(profileHTTPCheck)) {
 	batch := httpProbeBatch{slots: make(chan struct{}, httpCheckWorkers), probe: probeHTTP}
 	runCheckChunks(ctx, profiles, func(chunk []profile) {
 		batch.checkProfileChunk(ctx, cfg, chunk, emit)
@@ -69,7 +65,7 @@ type httpProbeBatch struct {
 	probe func(context.Context, *url.URL, string) httpProbeResult
 }
 
-func (b *httpProbeBatch) checkProfileChunk(ctx context.Context, cfg settings, profiles []profile, emit func(profileHTTPCheck)) {
+func (b *httpProbeBatch) checkProfileChunk(ctx context.Context, cfg runOptions, profiles []profile, emit func(profileHTTPCheck)) {
 	// Listener reservations are released just before Xray binds. Avoid
 	// handing the same ports to the second core during that window.
 	b.start.Lock()

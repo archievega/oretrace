@@ -1,6 +1,8 @@
 package main
 
 import (
+	"oretrace/internal/config"
+
 	"bytes"
 	"context"
 	"crypto/tls"
@@ -16,7 +18,7 @@ import (
 
 const (
 	probeCertificateFailure = "Probe endpoint TLS certificate verification failed"
-	defaultProbeURL         = "https://www.gstatic.com/generate_204"
+	defaultProbeURL         = config.DefaultProbeURL
 	localSOCKSTimeout       = time.Second
 	probeTimeout            = 8 * time.Second
 	healthyProbeInterval    = 30 * time.Second
