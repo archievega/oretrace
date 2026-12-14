@@ -14,6 +14,7 @@ import (
 	"oretrace/internal/cli"
 	"oretrace/internal/config"
 	"oretrace/internal/library"
+	"oretrace/internal/telemetry"
 )
 
 type profile = library.Profile
@@ -63,7 +64,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 			"  tunnel status | stop    Read or stop an Oretrace Network Extension session\n"+
 			"  tunnel connect ID       Use the signed macOS packet tunnel host\n"+
 			"  doctor                  Check local configuration and Xray availability\n"+
-			"  history                 Local TUN startup and switch timings\n"+
+			"  history [--week]        Local TUN timings or seven-day summary\n"+
 			"  split list | preset full|russia|smart|custom | ads on|off | reset\n"+
 			"  split add|remove <domain|ip|app|geosite|geoip> VALUE [direct|vpn|block]\n"+
 			"  version                 Print the Oretrace version\n\nOptions:")
@@ -82,12 +83,15 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	}
 	switch command {
 	case "history":
-		if len(args) != 0 {
-			return errors.New("usage: oretrace history")
+		if len(args) > 1 || len(args) == 1 && args[0] != "--week" {
+			return errors.New("usage: oretrace history [--week]")
 		}
 		dir, err := sessionStateDirectory()
 		if err != nil {
 			return err
+		}
+		if len(args) == 1 {
+			return telemetry.Print(stdout, dir)
 		}
 		printTunHistory(stdout, dir)
 		return nil

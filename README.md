@@ -129,6 +129,7 @@ oretrace-bar
 | `oretrace` is missing in a new shell | Check that `~/.local/bin` is on your `PATH`. |
 | Ghostty does not open | Run `oretrace-bar attach` in Terminal while the menu is running. |
 | A server is missing after import | Choose **… → Reload server list** and check the subscription filter. |
+| Recovery takes too long after sleep | Run `oretrace history --week` to compare [wake timings, failed checks and core restarts](macos/README.md#seven-day-tun-statistics). |
 | The VPN takes a long time to connect | Run `oretrace doctor` and `oretrace history` to inspect startup and recovery timings. |
 | You want to remove the privileged helper | Disconnect and quit the menu, then run `oretrace helper remove`. |
 

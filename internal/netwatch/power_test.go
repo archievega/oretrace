@@ -14,18 +14,23 @@ func TestDarkToLidInvalidatesBackgroundCheckOnce(t *testing.T) {
 		defer cancel()
 		var slept time.Duration
 		var kind atomic.Value
-		kind.Store(WakeDark)
-		m := watch(ctx, func() (time.Duration, bool) { return slept, true }, func() (Path, bool) { return Path{Available: true}, true }, nil, func() WakeKind { return kind.Load().(WakeKind) })
+		kind.Store(WakeUnknown)
+		m := watch(ctx,
+			func() (time.Duration, bool) { return slept, true },
+			func() (Path, bool) { return Path{Available: true}, true }, nil,
+			func() WakeKind { return kind.Load().(WakeKind) })
 		synctest.Wait()
 		slept = minDetectedSleep
+		if v := m.Sample(); v.WakeKind != WakeUnknown {
+			t.Fatal(v)
+		}
+		kind.Store(WakeDark)
 		first := m.Sample()
 		if first.Wakes != 1 || first.WakeKind != WakeDark {
 			t.Fatal(first)
 		}
 		<-m.Events
 		kind.Store(WakeLid)
-		time.Sleep(2 * PollInterval)
-		synctest.Wait()
 		if m.Verify(first.Generation) {
 			t.Fatal("background result accepted")
 		}

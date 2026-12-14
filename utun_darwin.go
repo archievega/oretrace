@@ -15,6 +15,7 @@ import (
 
 	"oretrace/geo"
 	"oretrace/internal/netwatch"
+	"oretrace/internal/telemetry"
 )
 
 const workerLineLimit = 8 << 20
@@ -54,7 +55,7 @@ func runUTUNWorker() int {
 
 type coreControl func(coreChange) bool
 
-func withUTUNCore(ctx context.Context, file *os.File, config []byte, geoDir string, observe func(context.Context, coreControl) error) error {
+func withUTUNCore(ctx context.Context, file *os.File, config []byte, geoDir string, startedCore func(int) func(), observe func(context.Context, coreControl) error) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -85,6 +86,8 @@ func withUTUNCore(ctx context.Context, file *os.File, config []byte, geoDir stri
 	done := make(chan struct{})
 	go func() { _ = cmd.Wait(); close(done); stop() }()
 	defer func() { stop(); <-done }()
+	endSample := startedCore(cmd.Process.Pid)
+	defer endSample()
 	started := make(chan bool, 1)
 	replies := make(chan bool, 1)
 	go func() {
@@ -157,11 +160,16 @@ func superviseOwnedUTUN(ctx context.Context, cfg runOptions, p profile, emit fun
 	// Only record fixed milestones. Never persist URLs, credentials, profile
 	// names, raw errors or Xray output.
 	dir, _ := sessionStateDirectory()
+	metrics := telemetry.Open(dir)
+	defer metrics.Close()
 	report := tunReport{Stage: "route checks", Result: "checking"}
 	recorded := false
 	defer func() {
 		report.finish(ctx.Err() != nil, result)
 		report.save(dir)
+		if !recorded {
+			metrics.Connect(false, ctx.Err() != nil, 0)
+		}
 		if !recorded && report.Startup != nil {
 			report.Startup.Total = time.Since(report.Startup.started).Milliseconds()
 			saveTunRecord(dir, "connect", report.Result, report.Startup)
@@ -172,6 +180,7 @@ func superviseOwnedUTUN(ctx context.Context, cfg runOptions, p profile, emit fun
 		if report.advance(event) {
 			report.save(dir)
 			if event.State == online && !recorded {
+				metrics.Connect(true, false, time.Duration(report.Startup.Total)*time.Millisecond)
 				saveTunRecord(dir, "connect", "verified", report.Startup)
 				recorded = true
 			}
@@ -240,6 +249,7 @@ func superviseOwnedUTUN(ctx context.Context, cfg runOptions, p profile, emit fun
 		emit(sessionEvent{State: tunSwitchReady})
 	}
 	return superviseRecovery(ctx, emit, func(recovery *sessionRecovery, stable func()) (bool, error) {
+		recovery.metrics = metrics
 		recovery.journal = journal
 		recovery.requests = cfg.tunSwitch
 		recovery.activate = func(next, fresh profile) { p, pinned = next, fresh }
@@ -475,7 +485,8 @@ func runUTUNAttempt(ctx context.Context, cfg runOptions, p profile, dev *utunDev
 		return false, err
 	}
 	emit(sessionEvent{tunStarting, tunPreflight})
-	err = withUTUNCore(ctx, dev.file, config, cfg.geoDir, func(coreCtx context.Context, control coreControl) error {
+	startedCore := func(pid int) func() { return recovery.metrics.Core(pid, dev.name, recovery.fastReplacement) }
+	err = withUTUNCore(ctx, dev.file, config, cfg.geoDir, startedCore, func(coreCtx context.Context, control coreControl) error {
 		if !dev.active {
 			timings.pool = p.Pool != nil && len(p.Pool.Members) > 1
 			if err := parallelPreflight(coreCtx, func(check context.Context) httpProbeResult {

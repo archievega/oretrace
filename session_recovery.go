@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"oretrace/internal/netwatch"
+	"oretrace/internal/telemetry"
 )
 
 var restartDelays = [...]time.Duration{time.Second, 3 * time.Second, 8 * time.Second}
@@ -21,6 +22,8 @@ const (
 
 // One recovery episode belongs to the profile session and survives replacement cores.
 type sessionRecovery struct {
+	metrics          *telemetry.Recorder
+	fastReplacement  bool
 	requests         <-chan profile
 	switchProfile    func(context.Context, profile) (sessionEvent, error)
 	activate         func(profile, profile)
@@ -85,6 +88,7 @@ func (r *sessionRecovery) onChange(current netwatch.Snapshot) string {
 		r.settleUntil = now.Add(networkSettleInterval)
 		r.retryDelay = 250 * time.Millisecond
 		r.journal.change(now, woke, current)
+		r.metrics.Change(now, woke, current)
 	}
 	switch {
 	case !current.PathAvailable:
@@ -134,27 +138,32 @@ func (r *sessionRecovery) switchOnCurrentPath(ctx context.Context, target profil
 }
 
 func (r *sessionRecovery) probe(ctx context.Context, before netwatch.Snapshot, check healthProbe, start time.Time) probedTraffic {
-	if start.Before(r.fastUntil) {
+	// Do not lose the third short check to a small scheduling or disk delay.
+	confirming := r.stalls == probeFailureLimit-1 && start.Before(r.fastUntil.Add(time.Second))
+	short := start.Before(r.fastUntil) || confirming
+	if short {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, fastProbeTimeout)
 		defer cancel()
 	}
 	r.timing = resumeStep{}
 	sample := runTrafficProbe(ctx, r.monitor, before, check)
+	sample.short = short
 	// Only accelerate the first replacement of a previously working TUN.
 	// A single short timeout cannot tell a stuck transport from slow Wi-Fi.
 	if r.afterWake && r.routeTries == len(restartDelays) && before.Valid &&
 		before.PathReadable && before.PathAvailable && !sample.interrupted &&
 		sample.event.State == unreachable && sample.event.Detail == tunTimeout &&
-		ctx.Err() == context.DeadlineExceeded && r.timing.fastDNS && !r.timing.tlsReady {
+		ctx.Err() == context.DeadlineExceeded && r.timing.fastDNS && !r.timing.connectionReady {
 		r.stalls++
 	} else {
 		r.stalls = 0
 	}
+	if ctx.Err() != context.Canceled {
+		r.metrics.Probe(probeOutcome(sample), time.Since(start))
+	}
 	if r.inRecovery && r.journal != nil {
 		r.journal.pending = r.timing
-	}
-	if r.inRecovery {
 		r.journal.probed(start, sample)
 	}
 	return sample
@@ -173,6 +182,8 @@ func retrySession(ctx context.Context, state *sessionRecovery, emit func(session
 	restarts := 0
 	for ctx.Err() == nil {
 		retry, err := attempt(state, func() { restarts = 0 })
+		transportRestart := errors.Is(err, errReconnectTransport)
+		state.fastReplacement = transportRestart && state.stalls >= probeFailureLimit
 		state.afterWake, state.stalls = false, 0
 		if ctx.Err() != nil {
 			break
@@ -180,7 +191,6 @@ func retrySession(ctx context.Context, state *sessionRecovery, emit func(session
 		if !retry {
 			return err
 		}
-		transportRestart := errors.Is(err, errReconnectTransport)
 		attemptIndex := restarts
 		if transportRestart {
 			attemptIndex = len(restartDelays) - state.routeTries
@@ -189,6 +199,7 @@ func retrySession(ctx context.Context, state *sessionRecovery, emit func(session
 			return fmt.Errorf("reconnect attempts exhausted: %w", err)
 		}
 
+		state.metrics.Retry()
 		delay := restartDelays[attemptIndex]
 		if transportRestart && state.endpointChanged {
 			// A backoff for a previously failing address need not hold up

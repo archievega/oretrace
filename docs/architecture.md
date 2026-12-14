@@ -11,6 +11,7 @@ The module root builds the CLI with `go build .`. It connects terminal and menu 
 | `internal/library` | Profile IDs, parsing, imports, subscriptions, refresh and verified profile history |
 | `internal/privatefile` | File permissions, locking and atomic JSON writes |
 | `internal/cli` | Library command flags and text or JSON output |
+| `internal/telemetry` | Local weekly TUN statistics and core resource samples |
 | `internal/netwatch` | Route snapshots, sleep detection and network generations |
 | `internal/wifilogin` | Captive portal detection and the temporary authenticated sign-in proxy |
 | `internal/ipc` | The private event format between a connection process and the tray |

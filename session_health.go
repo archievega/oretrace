@@ -87,6 +87,7 @@ func watchSOCKSHealth(ctx context.Context, recovery *sessionRecovery, emit func(
 		case <-ctx.Done():
 			break
 		case target := <-recovery.requests:
+			recovery.stalls = 0
 			event, changed, err := recovery.switchOnCurrentPath(ctx, target)
 			if err != nil {
 				return err
@@ -144,7 +145,7 @@ func watchSOCKSHealth(ctx context.Context, recovery *sessionRecovery, emit func(
 		// After the fast window, count full-length TUN timeouts and resets
 		// earlier than DNS failures. Only three corroborated stalls can skip the long confirmation.
 		transportStalled := event.Detail == tunReset || event.Detail == tunTimeout
-		settling := recovery.stalls < probeFailureLimit && (start.Before(recovery.fastUntil) || !transportStalled && start.Before(recovery.settleUntil))
+		settling := recovery.stalls < probeFailureLimit && (sample.short || !transportStalled && start.Before(recovery.settleUntil))
 		interval := healthyProbeInterval
 		switch {
 		case event.State == "":
@@ -231,6 +232,7 @@ func watchLocalSOCKS(ctx context.Context, recovery *sessionRecovery, stable func
 }
 
 type probedTraffic struct {
+	short       bool
 	event       sessionEvent
 	generation  uint64
 	interrupted bool

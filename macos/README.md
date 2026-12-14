@@ -149,6 +149,32 @@ the latest session with a recovery. Each episode keeps up to 48 steps.
 `getMs`, `dnsDoneMs` and `tlsDoneMs` measure from the start of each probe.
 Only a fresh, accepted HTTP result records `verified`.
 
+A background wake and a subsequent user wake each require fresh traffic
+verification. Power metadata is best effort. A lid event needs an explicit
+lid indication. Other wakes with graphics enabled appear as foreground.
+Unavailable power metadata appears as unknown.
+
+### Seven-day TUN statistics
+
+Run `oretrace history --week` after [updating the TUN owner](../README.md#update).
+The owner saves daily aggregates for today and the previous six UTC dates in
+`~/.oretrace-session-locks/tun-week.json` (0600). It uses existing checks and
+local counters. It sends nothing and records no addresses, profile names,
+device identifiers, error text or packet contents. Ordinary samples are saved
+about every five minutes. Changes in verification, switches and clean shutdown
+also trigger writes. A crash can lose the latest samples.
+
+- GET statistics cover health checks, including repeated successes. Connect
+  and switch durations are separate. Averages and maxima use successful checks.
+- Recovery duration runs from detection until a fresh GET. A new wake or
+  shutdown interrupts the current episode. Unverified time starts at a missing
+  route, worker retry or failed check after a verified connection. It is an
+  estimate. Time without a default route may overlap it. Durations are
+  assigned to the UTC date of the sample that ends each interval.
+- CPU is the sampled core process's usage relative to one logical CPU. RSS
+  is the highest sampled resident size. Byte counts are interface deltas
+  including protocol overhead. Missing counters are omitted.
+
 Automated tests use local socket pairs, UDP echo and a loopback HTTP/2
 DNS server.
 Real authorization, macOS routing, DNS and teardown need a live Mac test.

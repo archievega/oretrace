@@ -312,10 +312,15 @@ active profile. A temporary transport failure does not reject the candidate.
 After wake or a route change, Oretrace immediately checks traffic. With a
 route present, retries wait 250 ms, 500 ms, then one second between requests
 for the first 15 seconds. GETs started in the first six seconds have a
-2.5-second deadline. Later checks use the regular eight-second deadline.
-DNS failures have a 15-second grace period. TUN resets and timeouts can
-trigger recovery sooner. A restart needs three consecutive transport failures
-including a failure with a regular deadline. The restart budget
+2.5-second deadline. Normally, a restart needs three consecutive transport
+failures, including one with the regular eight-second deadline. DNS failures
+have a 15-second grace period.
+
+After a wake, a previously verified TUN can skip the long confirmation once.
+Three consecutive short GETs must time out on the same readable route, each
+with successful DNS within 250 ms and no usable HTTP connection. The third
+short probe can start up to one second beyond the normal fast window.
+A fresh GET must still verify the replacement. The restart budget
 follows the session through network changes and Xray replacements. Only a
 successful HTTP response replenishes it. After the budget runs out, Oretrace
 continues probing every five seconds after each completed probe while recovering.

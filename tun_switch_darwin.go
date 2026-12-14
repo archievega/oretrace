@@ -59,6 +59,7 @@ func (r *sessionRecovery) bindSwitch(cfg runOptions, proxy *url.URL, control cor
 		outcome := "kept current"
 		defer func() {
 			timing.Total = time.Since(timing.started).Milliseconds()
+			r.metrics.Switch(outcome == "verified", time.Since(timing.started))
 			saveTunRecord(r.journal.dir, "switch", outcome, timing)
 		}()
 		var candidate, pinned profile

@@ -55,11 +55,11 @@ func WatchSystem(ctx context.Context, signals <-chan struct{}) Monitor {
 }
 
 func watch(ctx context.Context, sleepTime func() (time.Duration, bool), readPath func() (Path, bool), signals <-chan struct{}, classify func() WakeKind) Monitor {
-	var nextPowerCheck time.Time
 	changes := make(chan struct{}, 1)
 	hints := make(chan time.Time, 1)
 	var mu sync.Mutex
 	var state Snapshot
+	var retryPowerUntil time.Time
 	var previousSleep time.Duration
 	var previousPath Path
 	var sleepKnown, pathKnown bool
@@ -86,11 +86,14 @@ func watch(ctx context.Context, sleepTime func() (time.Duration, bool), readPath
 			state.WakeKind = WakeUnknown
 			if classify != nil {
 				state.WakeKind = classify()
-				nextPowerCheck = time.Now().Add(PollInterval)
+				retryPowerUntil = time.Now().Add(3 * time.Second)
 			}
-		} else if classify != nil && state.WakeKind == WakeDark && !time.Now().Before(nextPowerCheck) {
-			nextPowerCheck = time.Now().Add(PollInterval)
-			if kind := classify(); kind == WakeForeground || kind == WakeLid {
+		} else if classify != nil && (state.WakeKind == WakeDark || state.WakeKind == WakeUnknown && time.Now().Before(retryPowerUntil)) {
+			// SystemWillPowerOn may arrive before the capability flags settle.
+			// Verify must resample even within a poll interval, before committing.
+			if kind := classify(); kind == WakeDark {
+				state.WakeKind = kind
+			} else if kind == WakeForeground || kind == WakeLid {
 				// Promotion invalidates any GET started in the background.
 				woke, state.WakeKind = true, kind
 			}
@@ -123,7 +126,7 @@ func watch(ctx context.Context, sleepTime func() (time.Duration, bool), readPath
 				return
 			case <-signals:
 				// A burst of OS notifications may describe the same change.
-				// Only the sampled clock and path can invalidate a GET.
+				// Only observed power and path changes invalidate a GET.
 				sample()
 				select {
 				case hints <- time.Now():

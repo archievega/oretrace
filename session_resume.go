@@ -32,13 +32,13 @@ type resumeEpisode struct {
 
 // AtMS is relative to detection. GET milestones are relative to request start.
 type resumeStep struct {
-	fastDNS, tlsReady bool
-	AtMS              int64  `json:"atMs"`
-	Event             string `json:"event"`
-	GETMS             int64  `json:"getMs,omitempty"`
-	DNSMS             int64  `json:"dnsDoneMs,omitempty"`
-	TLSMS             int64  `json:"tlsDoneMs,omitempty"`
-	Status            int    `json:"status,omitempty"`
+	fastDNS, connectionReady bool
+	AtMS                     int64  `json:"atMs"`
+	Event                    string `json:"event"`
+	GETMS                    int64  `json:"getMs,omitempty"`
+	DNSMS                    int64  `json:"dnsDoneMs,omitempty"`
+	TLSMS                    int64  `json:"tlsDoneMs,omitempty"`
+	Status                   int    `json:"status,omitempty"`
 }
 
 func (j *resumeJournal) change(now time.Time, wake bool, path netwatch.Snapshot) {
@@ -75,27 +75,31 @@ func (j *resumeJournal) probed(start time.Time, sample probedTraffic) {
 		return
 	}
 	j.pending.GETMS = time.Since(start).Milliseconds()
+	j.record(probeOutcome(sample))
+	if sample.event.State == online || time.Since(j.lastWrite) >= degradedProbeInterval {
+		j.flush()
+	}
+}
+
+func probeOutcome(sample probedTraffic) string {
 	// Never log the detail itself. It may include arbitrary error text.
 	switch {
 	case sample.interrupted || sample.event.State == "":
-		j.record("discarded")
+		return "discarded"
 	case sample.event.State == online:
-		j.record("verified")
+		return "verified"
 	case sample.event.Detail == tunDNSFailure:
-		j.record("dns failure")
+		return "dns failure"
 	case sample.event.Detail == tunTimeout:
-		j.record("timeout")
+		return "timeout"
 	case sample.event.Detail == tunReset:
-		j.record("reset")
+		return "reset"
 	case sample.event.Detail == tunBypass:
-		j.record("bypass")
+		return "bypass"
 	case sample.event.State == degraded:
-		j.record("rejected")
+		return "rejected"
 	default:
-		j.record("unreachable")
-	}
-	if sample.event.State == online || time.Since(j.lastWrite) >= degradedProbeInterval {
-		j.flush()
+		return "unreachable"
 	}
 }
 
