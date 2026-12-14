@@ -1,0 +1,214 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+)
+
+var restartDelays = [...]time.Duration{time.Second, 3 * time.Second, 8 * time.Second}
+
+var errReconnectTransport = errors.New("traffic did not recover after wake or network change")
+
+const (
+	networkSettleInterval = 15 * time.Second
+	fastProbeWindow       = 6 * time.Second
+	fastProbeTimeout      = 2500 * time.Millisecond
+)
+
+// One recovery episode belongs to the profile session and survives replacement cores.
+type sessionRecovery struct {
+	requests         <-chan profile
+	switchProfile    func(context.Context, profile) (sessionEvent, error)
+	activate         func(profile, profile)
+	monitor          connectionMonitor
+	wakes            uint64
+	paths            uint64
+	inRecovery       bool
+	routeTries       int
+	settleUntil      time.Time
+	fastUntil        time.Time
+	retryDelay       time.Duration
+	verified         bool
+	journal          *resumeJournal
+	refreshEndpoints func(context.Context, networkPath) (apply func())
+	nextRefresh      time.Time
+	endpointChanged  bool
+}
+
+// Keep the current core alive during lookup. Once ordinary retries are spent,
+// only an actual address change can justify another replacement.
+func (r *sessionRecovery) shouldRestart(ctx context.Context, generation uint64) bool {
+	if !r.inRecovery {
+		return false
+	}
+	latest := r.monitor.sample()
+	if !latest.pathReadable || !latest.pathAvailable || latest.generation != generation {
+		return false
+	}
+	if r.refreshEndpoints != nil && (r.routeTries > 0 || !time.Now().Before(r.nextRefresh)) {
+		apply := r.refreshEndpoints(ctx, latest.path)
+		if ctx.Err() != nil || !r.monitor.verify(generation) {
+			return false
+		}
+		r.nextRefresh = time.Now().Add(time.Minute)
+		if apply != nil {
+			apply()
+			r.journal.record("new endpoint")
+			r.endpointChanged = true
+			r.routeTries = max(1, r.routeTries)
+		}
+	}
+	return r.routeTries > 0
+}
+
+func (r *sessionRecovery) onChange(current connectionSnapshot) string {
+	woke, pathChanged := current.wakes != r.wakes, current.paths != r.paths
+	r.wakes, r.paths = current.wakes, current.paths
+	if (woke || pathChanged) && !r.inRecovery {
+		r.inRecovery = true
+		r.routeTries = len(restartDelays)
+	}
+	if woke || pathChanged {
+		now := time.Now()
+		r.fastUntil = now.Add(fastProbeWindow)
+		r.settleUntil = now.Add(networkSettleInterval)
+		r.retryDelay = 250 * time.Millisecond
+		r.journal.change(now, woke, current)
+	}
+	switch {
+	case !current.pathAvailable:
+		return "Waiting for a network route"
+	case pathChanged:
+		return "Verifying traffic on the new network"
+	case woke:
+		return "Verifying traffic after wake"
+	default:
+		return "Verifying traffic"
+	}
+}
+
+func (r *sessionRecovery) retryInterval() time.Duration {
+	if !time.Now().Before(r.settleUntil) {
+		return degradedProbeInterval
+	}
+	delay := r.retryDelay
+	r.retryDelay = min(delay*2, time.Second)
+	return delay
+}
+
+// Cancel a pending switch on wake or path change, including the DNS lookup.
+// The health loop remains the only writer and resumes after rollback.
+func (r *sessionRecovery) switchOnCurrentPath(ctx context.Context, target profile) (sessionEvent, bool, error) {
+	check, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan bool, 1)
+	go func() {
+		select {
+		case <-r.monitor.events:
+			cancel()
+			done <- true
+		case <-check.Done():
+			done <- false
+		}
+	}()
+	event, err := r.switchProfile(check, target)
+	cancel()
+	return event, <-done, err
+}
+
+func (r *sessionRecovery) probe(ctx context.Context, before connectionSnapshot, check healthProbe, start time.Time) probedTraffic {
+	if start.Before(r.fastUntil) {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, fastProbeTimeout)
+		defer cancel()
+	}
+	sample := runTrafficProbe(ctx, r.monitor, before, check)
+	if r.inRecovery {
+		r.journal.probed(start, sample)
+	}
+	return sample
+}
+
+func superviseRecovery(ctx context.Context, emit func(sessionEvent), attempt func(*sessionRecovery, func()) (bool, error)) error {
+	monitorCtx, stopMonitor := context.WithCancel(ctx)
+	defer stopMonitor()
+	signals, unsubscribe := subscribeConnectionChanges()
+	defer unsubscribe()
+	recovery := &sessionRecovery{monitor: watchConnectionSignals(monitorCtx, sleepClock(), newNetworkPathReader(), signals)}
+	return retrySession(ctx, recovery, emit, attempt)
+}
+
+func retrySession(ctx context.Context, state *sessionRecovery, emit func(sessionEvent), attempt func(*sessionRecovery, func()) (bool, error)) error {
+	restarts := 0
+	for ctx.Err() == nil {
+		retry, err := attempt(state, func() { restarts = 0 })
+		if ctx.Err() != nil {
+			break
+		}
+		if !retry {
+			return err
+		}
+		transportRestart := errors.Is(err, errReconnectTransport)
+		attemptIndex := restarts
+		if transportRestart {
+			attemptIndex = len(restartDelays) - state.routeTries
+		}
+		if attemptIndex >= len(restartDelays) {
+			return fmt.Errorf("reconnect attempts exhausted: %w", err)
+		}
+
+		delay := restartDelays[attemptIndex]
+		if transportRestart && state.endpointChanged {
+			// A backoff for a previously failing address need not hold up
+			// a fresh one. The session restart budget still applies.
+			delay = 250 * time.Millisecond
+			state.endpointChanged = false
+		}
+		emit(sessionEvent{recovering, fmt.Sprintf("%s · retry %d/%d in %s", err, attemptIndex+1, len(restartDelays), delay)})
+		if !waitForRetry(ctx, delay) {
+			break
+		}
+		if transportRestart {
+			if !state.waitForRoute(ctx, emit) {
+				break
+			}
+			state.routeTries--
+			state.journal.record("restart")
+		} else {
+			restarts++
+		}
+	}
+	return nil
+}
+
+func waitForRetry(ctx context.Context, delay time.Duration) bool {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return ctx.Err() == nil
+	}
+}
+
+func (r *sessionRecovery) waitForRoute(ctx context.Context, emit func(sessionEvent)) bool {
+	snapshot := r.monitor.sample()
+	if snapshot.pathReadable && snapshot.pathAvailable {
+		return ctx.Err() == nil
+	}
+	emit(sessionEvent{recovering, "Waiting for a network route before restarting Xray"})
+	for !snapshot.pathReadable || !snapshot.pathAvailable {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-r.monitor.events:
+		case <-time.After(connectionPollInterval):
+		}
+		snapshot = r.monitor.sample()
+		r.onChange(snapshot)
+	}
+	return ctx.Err() == nil
+}

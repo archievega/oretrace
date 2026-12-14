@@ -1,0 +1,95 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+)
+
+func TestHomePortalLoops(t *testing.T) {
+	t.Setenv("NO_COLOR", "")
+	t.Setenv("TERM", "xterm-256color")
+	for _, size := range [][2]int{{38, 18}, {64, 26}, {80, 24}, {100, 26}, {120, 34}} {
+		for _, mono := range []bool{false, true} {
+			for _, state := range []sessionState{tunChecking, online} {
+				t.Run(fmt.Sprintf("%dx%d/mono=%t/%s", size[0], size[1], mono, state), func(t *testing.T) {
+					m := tuiModel{home: true, width: size[0], height: size[1], monochrome: mono, state: sessionEvent{State: state}, config: settings{Accent: "#52E4B0", tun: true}}
+					first := m.View().Content
+					frames := map[string]bool{}
+					for range portalFrames {
+						content := m.View().Content
+						frames[content] = true
+						if lines := strings.Split(content, "\n"); len(lines) != m.height {
+							t.Fatalf("height %d", len(lines))
+						} else {
+							for _, line := range lines {
+								if ansi.StringWidth(line) > m.width {
+									t.Fatal("overflow")
+								}
+							}
+						}
+						next, cmd := m.Update(portalTick{})
+						m = next.(tuiModel)
+						if !m.portalPending || cmd == nil {
+							t.Fatal("lost animation timer")
+						}
+					}
+					if m.View().Content != first || len(frames) < 2 {
+						t.Fatalf("broken loop with %d distinct frames", len(frames))
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestHomePortalTimer(t *testing.T) {
+	m := tuiModel{home: true, width: 100, height: 26, state: sessionEvent{State: online}}
+	step := func(msg tea.Msg) tea.Cmd {
+		next, cmd := m.Update(msg)
+		m = next.(tuiModel)
+		return cmd
+	}
+	if step(tea.FocusMsg{}) == nil || step(tea.FocusMsg{}) != nil {
+		t.Fatal("expected a single timer")
+	}
+	if step(portalTick{}) == nil || m.portalFrame != 1 {
+		t.Fatal("timer failed to advance")
+	}
+	for _, pair := range [][2]tea.Msg{
+		{tea.BlurMsg{}, tea.FocusMsg{}},
+		{tea.KeyPressMsg{Code: tea.KeyF2}, tea.KeyPressMsg{Code: tea.KeyF1}},
+		{tea.KeyPressMsg{Code: 'n', Text: "n"}, tea.KeyPressMsg{Code: tea.KeyEscape}},
+		{tea.WindowSizeMsg{Width: 37, Height: 16}, tea.WindowSizeMsg{Width: 100, Height: 26}},
+	} {
+		step(pair[0])
+		if step(portalTick{}) != nil || m.portalPending || m.portalFrame != 1 {
+			t.Fatalf("still animating after %T", pair[0])
+		}
+		if step(pair[1]) == nil || !m.portalPending {
+			t.Fatalf("stayed paused after %T", pair[1])
+		}
+	}
+	for _, state := range []sessionState{offline, failed, stopping, degraded, unreachable} {
+		m.state.State = state
+		if step(portalTick{}) != nil || m.portalIndex() != 0 {
+			t.Fatal("closed portal animated", state)
+		}
+	}
+}
+
+func TestPortalKeepsGrotPlacement(t *testing.T) {
+	m := tuiModel{home: true, width: 100, height: 26, cellWidth: 9, cellHeight: 18, menuAssets: &grotMenuAssets{}, config: settings{Accent: "#52E4B0"}, state: sessionEvent{State: online}}
+	m, _ = m.withGrotMenu(nil)
+	m.menuPlacement, m.menuInFlight = m.menuDesired, false
+	m, _ = m.withGrotMenu(nil)
+	before := m.View().Content
+	next, _ := m.Update(portalTick{})
+	m = next.(tuiModel)
+	if m.menuInFlight || m.menuDesired != m.menuPlacement || m.View().Content == before {
+		t.Fatal("stale frame or unexpected sprite upload")
+	}
+}

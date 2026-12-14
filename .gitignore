@@ -1,0 +1,22 @@
+/oretrace
+
+/oretrace-utun
+/bin/
+
+# Local settings, session history and signing material
+/.tray-preferences
+/.split-rules
+/settings.json
+/last-tun.json
+/last-resume.json
+/tun-history.json
+/profiles/
+.env
+.env.local
+*.log
+*.provisionprofile
+*.mobileprovision
+*.p12
+*.key
+*.pem
+.DS_Store
