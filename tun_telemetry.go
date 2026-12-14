@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"time"
+
+	"oretrace/internal/privatefile"
 )
 
 // All marks are offsets in ms from the beginning of this attempt. Negative
@@ -78,7 +80,7 @@ type tunRecord struct {
 
 func tunHistory(dir string) []tunRecord {
 	var items []tunRecord
-	if data, err := readCollectionFile(filepath.Join(dir, tunHistoryFile)); err == nil {
+	if data, err := privatefile.Read(filepath.Join(dir, tunHistoryFile)); err == nil {
 		_ = json.Unmarshal(data, &items)
 	}
 	return items
@@ -92,7 +94,7 @@ func saveTunRecord(dir, kind, result string, s *tunStartup) {
 		items = items[len(items)-31:]
 	}
 	items = append(items, tunRecord{time.Now(), kind, result, s})
-	_ = writePrivateJSON(dir, tunHistoryFile, items)
+	_ = privatefile.WriteJSON(dir, tunHistoryFile, items)
 }
 func printAttempts(w io.Writer, s *tunStartup) {
 	for i, t := range s.Attempts {

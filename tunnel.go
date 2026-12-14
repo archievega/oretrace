@@ -17,6 +17,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"oretrace/internal/library"
 )
 
 const (
@@ -84,7 +86,7 @@ func tunnelCommand(ctx context.Context, helper string, directory string, args []
 	if err := requireAbsentMacOSState(tunnelLeaseMarker, "an earlier packet tunnel needs cleanup · oretrace tunnel stop"); err != nil {
 		return err
 	}
-	p, err := loadProfileByID(directory, args[1])
+	p, err := library.LoadProfileByID(directory, args[1])
 	if err != nil {
 		return err
 	}

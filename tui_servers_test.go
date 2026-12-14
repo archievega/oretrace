@@ -9,6 +9,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"oretrace/internal/library"
 )
 
 func TestGrotHomeAndRussianShortcuts(t *testing.T) {
@@ -62,14 +64,14 @@ func TestServerLibraryImportsVLESSAndKeepsCollectionFocus(t *testing.T) {
 	const id = "11111111-1111-4111-8111-111111111111"
 	const link = "vless://" + id + "@manual.example:443#Personal"
 	directory := t.TempDir()
-	initial, _, err := parseProfiles([]byte("vless://"+id+"@remote.example:443#Remote"), "Z Network")
+	initial, _, err := library.ParseProfiles([]byte("vless://"+id+"@remote.example:443#Remote"), "Z Network")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := saveProfiles(directory, "initial", initial); err != nil {
+	if err := library.SaveProfiles(directory, "initial", initial); err != nil {
 		t.Fatal(err)
 	}
-	profiles, err := loadProfiles(directory)
+	profiles, err := library.LoadProfiles(directory)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,13 +98,13 @@ func TestServerLibraryImportsVLESSAndKeepsCollectionFocus(t *testing.T) {
 	if m.filtered()[m.cursor].Name != "Remote" {
 		t.Fatal("returning to All servers lost the previously highlighted row")
 	}
-	if _, err := importManualVLESS(t.Context(), directory, link); err != nil {
+	if _, err := library.ImportManualVLESS(t.Context(), directory, link); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := importManualVLESS(t.Context(), directory, strings.Replace(link, ":443", ":65537", 1)); err == nil {
+	if _, err := library.ImportManualVLESS(t.Context(), directory, strings.Replace(link, ":443", ":65537", 1)); err == nil {
 		t.Fatal("out-of-range VLESS port was accepted")
 	}
-	all, err := loadProfiles(directory)
+	all, err := library.LoadProfiles(directory)
 	if err != nil || len(all) != 2 {
 		t.Fatalf("duplicate or invalid import changed the library: count %d, error %v", len(all), err)
 	}

@@ -6,6 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+
+	"oretrace/internal/library"
+	"oretrace/internal/privatefile"
 )
 
 // Only opaque IDs are persisted. A replacement profile with the same name
@@ -33,7 +36,7 @@ type trayLibrary struct {
 func (l *trayLibrary) load(directory string) {
 	*l = trayLibrary{Servers: []trayEntry{}}
 	l.files = profileFiles(directory)
-	profiles, err := loadProfiles(directory)
+	profiles, err := library.LoadProfiles(directory)
 	if err != nil {
 		l.files = nil
 		l.readOnly = true
@@ -51,11 +54,11 @@ func (l *trayLibrary) load(directory string) {
 		l.targets[p.ID] = trayProfile{p.ID, name}
 		l.Servers = append(l.Servers, trayEntry{p.ID, name, groups[p.CollectionID], p.Endpoint})
 	}
-	dir, err := profileDirectory(directory, false)
+	dir, err := library.Directory(directory, false)
 	if err != nil {
 		return
 	}
-	data, err := readCollectionFile(filepath.Join(dir, trayPreferencesFile))
+	data, err := privatefile.Read(filepath.Join(dir, trayPreferencesFile))
 	if !errors.Is(err, os.ErrNotExist) {
 		if err != nil || json.Unmarshal(data, &l.trayPreferences) != nil {
 			l.trayPreferences = trayPreferences{}
@@ -65,7 +68,7 @@ func (l *trayLibrary) load(directory string) {
 		}
 	}
 	if len(l.Recent) == 0 {
-		if i, err := recentProfile(directory, profiles); err == nil {
+		if i, err := library.RecentProfile(directory, profiles); err == nil {
 			l.Recent = []string{profiles[i].ID}
 		}
 	}
@@ -75,8 +78,8 @@ func (l *trayLibrary) save(directory string, prefs trayPreferences) {
 	if l.readOnly {
 		return
 	}
-	dir, err := profileDirectory(directory, false)
-	if err != nil || writePrivateJSON(dir, trayPreferencesFile, prefs) != nil {
+	dir, err := library.Directory(directory, false)
+	if err != nil || privatefile.WriteJSON(dir, trayPreferencesFile, prefs) != nil {
 		l.Notice = "Could not save shortcuts."
 		return
 	}
@@ -105,7 +108,7 @@ func (l *trayLibrary) verified(directory, id string) bool {
 // Store writes replace files atomically. Use metadata only to reuse display
 // names in the tray. Both the CLI and the owner validate the actual profile.
 func profileFiles(directory string) map[string]os.FileInfo {
-	dir, err := profileDirectory(directory, false)
+	dir, err := library.Directory(directory, false)
 	if err != nil {
 		return nil
 	}

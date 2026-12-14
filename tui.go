@@ -17,6 +17,8 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
+
+	"oretrace/internal/library"
 )
 
 type tuiModel struct {
@@ -94,7 +96,7 @@ func runTUIView(ctx context.Context, cfg settings, directory string, profiles []
 		return err
 	}
 	m.menuAssets = assets
-	if index, err := recentProfile(directory, profiles); err == nil {
+	if index, err := library.RecentProfile(directory, profiles); err == nil {
 		m.cursor = index
 	}
 	if tray != nil {
@@ -186,7 +188,7 @@ func (m *tuiModel) start(p profile) tea.Cmd {
 			}
 			if event.status.State == online && !remembered && ctx.Err() == nil {
 				remembered = true
-				_ = rememberProfile(directory, active)
+				_ = library.RememberProfile(directory, active)
 			}
 		}
 		if requests != nil && !cfg.tun {
@@ -200,7 +202,7 @@ func (m *tuiModel) start(p profile) tea.Cmd {
 		}
 		err := runSession(ctx, cfg, p, func(event sessionEvent) {
 			if event.State == tunSwitched {
-				next, err := loadProfileByID(directory, event.Detail)
+				next, err := library.LoadProfileByID(directory, event.Detail)
 				if err == nil {
 					active, remembered = next, false
 				}

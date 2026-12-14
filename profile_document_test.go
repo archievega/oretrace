@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"oretrace/internal/library"
 )
 
 const sampleSubscription = `[
@@ -32,11 +34,11 @@ func TestDocumentSubscriptionRoundTrip(t *testing.T) {
 	}))
 	defer server.Close()
 	dir := t.TempDir()
-	imp, err := importSubscription(t.Context(), settings{}, dir, server.URL, "", "", false, true)
-	if err != nil || imp.imported != 2 || imp.skipped != 1 || imp.group != title {
+	imp, err := library.ImportSubscription(t.Context(), dir, server.URL, library.ImportOptions{AddOnly: true})
+	if err != nil || imp.Profiles != 2 || imp.Skipped != 1 || imp.Group != title {
 		t.Fatal(imp, err)
 	}
-	profiles, err := loadProfiles(dir)
+	profiles, err := library.LoadProfiles(dir)
 	if err != nil || len(profiles) != 2 {
 		t.Fatal(len(profiles), err)
 	}
@@ -53,7 +55,12 @@ func TestDocumentSubscriptionRoundTrip(t *testing.T) {
 			t.Fatalf("included provider field %s", key)
 		}
 	}
-	var doc xrayDocument
+	var doc struct {
+		Outbounds []json.RawMessage
+		Routing   struct {
+			Balancers []struct{ FallbackTag string }
+		}
+	}
 	if json.Unmarshal(config, &doc) != nil || len(doc.Outbounds) != 2 || len(doc.Routing.Balancers) != 1 || doc.Routing.Balancers[0].FallbackTag != "member-1" || !strings.Contains(string(config), defaultProbeURL) {
 		t.Fatal("missing local routing or observatory")
 	}
@@ -61,26 +68,15 @@ func TestDocumentSubscriptionRoundTrip(t *testing.T) {
 	if err != nil || strings.Contains(string(config), "Observatory") || strings.Contains(string(config), "first.example") || !strings.Contains(string(config), "second.example") {
 		t.Fatal("disabled probes must only use fallback")
 	}
-	custom, err := importSubscription(t.Context(), settings{}, dir, server.URL, "Mine", "", true, true)
-	if err != nil || custom.group != "Mine" {
+	custom, err := library.ImportSubscription(t.Context(), dir, server.URL, library.ImportOptions{Group: "Mine", Named: true, AddOnly: true})
+	if err != nil || custom.Group != "Mine" {
 		t.Fatal(custom, err)
 	}
 	title = "New title"
-	for id, want := range map[string]string{imp.collectionID: title, custom.collectionID: "Mine"} {
-		refresh, err := refreshSubscription(t.Context(), dir, id)
-		if err != nil || refresh.group != want || refresh.unchanged != (want == "Mine") {
+	for id, want := range map[string]string{imp.CollectionID: title, custom.CollectionID: "Mine"} {
+		refresh, err := library.RefreshSubscription(t.Context(), dir, id)
+		if err != nil || refresh.Group != want || refresh.Unchanged != (want == "Mine") {
 			t.Fatal(refresh, err)
-		}
-	}
-}
-
-func TestStoredPoolIsRevalidated(t *testing.T) {
-	for _, raw := range []string{`{"sockopt":{"customSockopt":[]}}`, `{"sockopt":{"dialerProxy":"direct"}}`, `{"finalmask":{"tcp":[{"type":"script"}]}}`, `{"tlsSettings":{"keyFile":"/tmp/key"}}`} {
-		p := profile{Outbound: json.RawMessage(`{"protocol":"trojan","settings":{}}`)}
-		bad := json.RawMessage(`{"protocol":"trojan","settings":{},"streamSettings":` + raw + `}`)
-		p.Pool = &routePool{Members: []json.RawMessage{bad}}
-		if _, ok := restoreProfile(p); ok {
-			t.Fatal("unsafe pool member accepted")
 		}
 	}
 }

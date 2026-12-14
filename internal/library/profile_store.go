@@ -1,4 +1,4 @@
-package main
+package library
 
 import (
 	"bytes"
@@ -6,14 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
+
+	"oretrace/internal/privatefile"
 )
 
 const collectionVersion = 1
@@ -25,7 +25,7 @@ type profileCollection struct {
 	Source      *subscriptionSource `json:"source"`
 	RefreshedAt time.Time           `json:"refreshedAt"`
 	Validator   responseValidator   `json:"responseValidator,omitzero"`
-	Profiles    []profile           `json:"profiles"`
+	Profiles    []Profile           `json:"profiles"`
 }
 
 type storedCollection struct {
@@ -37,7 +37,7 @@ func (c storedCollection) refreshable() bool {
 	return c.Source != nil && isSubscriptionID(c.ID)
 }
 
-func profileDirectory(directory string, create bool) (string, error) {
+func Directory(directory string, create bool) (string, error) {
 	dir := filepath.Join(directory, "profiles")
 	if create {
 		if err := os.MkdirAll(dir, 0700); err != nil {
@@ -54,25 +54,26 @@ func profileDirectory(directory string, create bool) (string, error) {
 	return dir, nil
 }
 
-func saveProfiles(directory, collection string, profiles []profile) error {
-	dir, err := profileDirectory(directory, true)
+// SaveProfiles replaces a static collection using the original, unscoped profile IDs.
+func SaveProfiles(directory, collection string, profiles []Profile) error {
+	dir, err := Directory(directory, true)
 	if err != nil {
 		return err
 	}
-	return withProfileStoreLock(context.Background(), dir, func() error {
+	return privatefile.WithLock(context.Background(), dir, func() error {
 		return writeCollection(dir, shortHash(collection), profiles)
 	})
 }
 
-func saveManualVLESS(ctx context.Context, directory string, p profile) error {
-	dir, err := profileDirectory(directory, true)
+func saveManualVLESS(ctx context.Context, directory string, p Profile) error {
+	dir, err := Directory(directory, true)
 	if err != nil {
 		return err
 	}
 	id := shortHash(manualVLESSKey)
-	return withProfileStoreLock(ctx, dir, func() error {
+	return privatefile.WithLock(ctx, dir, func() error {
 		var collection profileCollection
-		data, err := readCollectionFile(filepath.Join(dir, id+".json"))
+		data, err := privatefile.Read(filepath.Join(dir, id+".json"))
 		if err == nil {
 			collection, err = decodeCollection(data)
 			if err != nil || collection.Source != nil {
@@ -90,57 +91,8 @@ func saveManualVLESS(ctx context.Context, directory string, p profile) error {
 	})
 }
 
-func withProfileStoreLock(ctx context.Context, dir string, update func() error) error {
-	lock, err := os.OpenFile(filepath.Join(dir, ".lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
-	if err != nil {
-		return err
-	}
-	defer lock.Close()
-	for {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-		switch {
-		case err == nil:
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			return update()
-		case errors.Is(err, syscall.EINTR):
-		case errors.Is(err, syscall.EWOULDBLOCK):
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(25 * time.Millisecond):
-			}
-		default:
-			return err
-		}
-	}
-}
-
 func writeCollection(dir, id string, value any) error {
-	return writePrivateJSON(dir, id+".json", value)
-}
-
-func writePrivateJSON(dir, name string, value any) error {
-	file, err := os.CreateTemp(dir, ".oretrace-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	defer file.Close()
-	if err := json.NewEncoder(file).Encode(value); err != nil {
-		return err
-	}
-	if err := file.Sync(); err != nil {
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	return os.Rename(file.Name(), filepath.Join(dir, name))
+	return privatefile.WriteJSON(dir, id+".json", value)
 }
 
 func decodeCollection(data []byte) (profileCollection, error) {
@@ -156,31 +108,8 @@ func decodeCollection(data []byte) (profileCollection, error) {
 	return collection, nil
 }
 
-func readCollectionFile(path string) ([]byte, error) {
-	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, errors.New("profile store entry must be a regular file")
-	}
-	data, err := io.ReadAll(file)
-	if err != nil {
-		return nil, err
-	}
-	if bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) && info.Mode().Perm()&0077 != 0 {
-		return nil, errors.New("stored subscription must be private (mode 0600)")
-	}
-	return data, nil
-}
-
 func loadCollections(directory, matchID string) ([]storedCollection, error) {
-	dir, err := profileDirectory(directory, false)
+	dir, err := Directory(directory, false)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -196,13 +125,13 @@ func loadCollections(directory, matchID string) ([]storedCollection, error) {
 		if !file.Type().IsRegular() || filepath.Ext(file.Name()) != ".json" {
 			continue
 		}
-		data, err := readCollectionFile(filepath.Join(dir, file.Name()))
+		data, err := privatefile.Read(filepath.Join(dir, file.Name()))
 		if err != nil {
 			return nil, err
 		}
 		collection, err := decodeCollection(data)
 		if err != nil {
-			return nil, fmt.Errorf("invalid profile store entry %s", cleanLabel(file.Name()))
+			return nil, fmt.Errorf("invalid profile store entry %s", CleanLabel(file.Name()))
 		}
 		stored := storedCollection{ID: strings.TrimSuffix(file.Name(), ".json"), profileCollection: collection}
 		stored.validateProfiles(matchID)
@@ -222,7 +151,7 @@ func (c *storedCollection) validateProfiles(matchID string) {
 		if entry.ID == "" {
 			continue
 		}
-		id := shortHash(c.ID + "\x00" + entry.ID)
+		id := scopedID(c.ID, entry.ID)
 		if seen[id] || (matchID != "" && matchID != id && matchID != entry.ID) {
 			continue
 		}
@@ -232,7 +161,7 @@ func (c *storedCollection) validateProfiles(matchID string) {
 		}
 		seen[id] = true
 		p.ID = id
-		p.Name = cleanLabel(entry.Name)
+		p.Name = CleanLabel(entry.Name)
 		p.CollectionID, p.Refreshable = c.ID, refreshable
 		valid = append(valid, p)
 	}
@@ -240,16 +169,17 @@ func (c *storedCollection) validateProfiles(matchID string) {
 	c.Profiles = valid
 }
 
-func loadProfiles(directory string) ([]profile, error) {
+// LoadProfiles revalidates the store and returns profiles with collection-scoped IDs.
+func LoadProfiles(directory string) ([]Profile, error) {
 	return loadMatchingProfiles(directory, "")
 }
 
-func loadMatchingProfiles(directory, id string) ([]profile, error) {
+func loadMatchingProfiles(directory, id string) ([]Profile, error) {
 	collections, err := loadCollections(directory, id)
 	if err != nil {
 		return nil, err
 	}
-	groups := make([][]profile, len(collections))
+	groups := make([][]Profile, len(collections))
 	for i := range collections {
 		groups[i] = collections[i].Profiles
 	}
@@ -262,17 +192,18 @@ func loadMatchingProfiles(directory, id string) ([]profile, error) {
 }
 
 var (
-	errUnknownProfile   = errors.New("unknown profile ID; run oretrace list")
-	errAmbiguousProfile = errors.New("legacy ID matches several collections; use the ID from oretrace list")
+	ErrUnknownProfile   = errors.New("unknown profile ID; run oretrace list")
+	ErrAmbiguousProfile = errors.New("legacy ID matches several collections; use the ID from oretrace list")
 )
 
-func loadProfileByID(directory, id string) (profile, error) {
+// LoadProfileByID accepts legacy IDs only when they identify a unique profile.
+func LoadProfileByID(directory, id string) (Profile, error) {
 	matches, err := loadMatchingProfiles(directory, id)
 	if err != nil {
-		return profile{}, err
+		return Profile{}, err
 	}
 	if id == "" || len(matches) == 0 {
-		return profile{}, errUnknownProfile
+		return Profile{}, ErrUnknownProfile
 	}
 	// The collection-scoped ID takes precedence over any legacy matches.
 	for _, p := range matches {
@@ -281,7 +212,27 @@ func loadProfileByID(directory, id string) (profile, error) {
 		}
 	}
 	if len(matches) > 1 {
-		return profile{}, errAmbiguousProfile
+		return Profile{}, ErrAmbiguousProfile
 	}
 	return matches[0], nil
+}
+
+// Counts returns validated profile and refreshable subscription counts in one pass.
+func Counts(directory string) (int, int, error) {
+	collections, err := loadCollections(directory, "")
+	if err != nil {
+		return 0, 0, err
+	}
+	var profiles, subscriptions int
+	for _, collection := range collections {
+		profiles += len(collection.Profiles)
+		if collection.refreshable() {
+			subscriptions++
+		}
+	}
+	return profiles, subscriptions, nil
+}
+
+func scopedID(collectionID, profileID string) string {
+	return shortHash(collectionID + "\x00" + profileID)
 }

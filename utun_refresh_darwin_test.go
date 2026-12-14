@@ -12,10 +12,12 @@ import (
 	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
+
+	"oretrace/internal/library"
 )
 
 func TestPoolKeepsReadyNodeWithStalledDNS(t *testing.T) {
-	ps, _, err := parseProfiles([]byte(sampleSubscription), "test")
+	ps, _, err := library.ParseProfiles([]byte(sampleSubscription), "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +50,7 @@ func TestPoolKeepsReadyNodeWithStalledDNS(t *testing.T) {
 type endpointTestTransport struct{ ip [4]byte }
 
 func TestPoolSlowPeerAfterFailedPreflight(t *testing.T) {
-	ps, _, err := parseProfiles([]byte(sampleSubscription), "test")
+	ps, _, err := library.ParseProfiles([]byte(sampleSubscription), "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +112,7 @@ func TestRefreshNodeRequiresNewUsableIPAndCurrentRoute(t *testing.T) {
 	if _, err := lookupNode(t.Context(), rt, "first.example", dnsmessage.TypeA); err == nil {
 		t.Fatal("accepted loopback")
 	}
-	ps, _, err := parseProfiles([]byte(sampleSubscription), "Fixture")
+	ps, _, err := library.ParseProfiles([]byte(sampleSubscription), "Fixture")
 	if err != nil {
 		t.Fatal(err)
 	}

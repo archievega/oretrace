@@ -12,7 +12,11 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"oretrace/internal/library"
 )
+
+type profile = library.Profile
 
 const (
 	httpCheckWorkers   = 8
@@ -168,7 +172,7 @@ func httpCheckConfig(profiles []profile) ([]byte, []httpCheckRoute, error) {
 	routes := make([]httpCheckRoute, 0, len(profiles))
 	for i, p := range profiles {
 		var outbound map[string]json.RawMessage
-		if json.Unmarshal(p.checkOutbound(), &outbound) != nil || len(outbound["protocol"]) == 0 {
+		if json.Unmarshal(p.CheckOutbound(), &outbound) != nil || len(outbound["protocol"]) == 0 {
 			return nil, nil, errors.New("invalid Xray outbound")
 		}
 		listener, err := net.Listen("tcp4", "127.0.0.1:0")

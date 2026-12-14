@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"oretrace/internal/library"
 )
 
 // A fresh CLI with a different signature must still resolve the installed
@@ -86,14 +88,14 @@ func TestOwnerFixture(t *testing.T) {
 
 func TestOwnerLifecycle(t *testing.T) {
 	dir := t.TempDir()
-	ps, _, err := parseProfiles([]byte("vless://11111111-1111-4111-8111-111111111111@de.example:443#Test"), "Test")
+	ps, _, err := library.ParseProfiles([]byte("vless://11111111-1111-4111-8111-111111111111@de.example:443#Test"), "Test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = saveProfiles(dir, "test", ps); err != nil {
+	if err = library.SaveProfiles(dir, "test", ps); err != nil {
 		t.Fatal(err)
 	}
-	ps, err = loadProfiles(dir)
+	ps, err = library.LoadProfiles(dir)
 	if err != nil || len(ps) != 1 {
 		t.Fatal(err)
 	}

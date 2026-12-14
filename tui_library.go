@@ -6,13 +6,14 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"oretrace/internal/library"
 )
 
 type subscriptionInput struct {
@@ -28,7 +29,6 @@ const (
 	subscriptionNameField
 	subscriptionHWIDField
 	subscriptionFieldCount
-	maxSubscriptionInput = 8192
 )
 
 func (form *subscriptionInput) focusedValue() (*string, int) {
@@ -38,7 +38,7 @@ func (form *subscriptionInput) focusedValue() (*string, int) {
 	case subscriptionHWIDField:
 		return &form.hwid, 64
 	default:
-		return &form.address, maxSubscriptionInput
+		return &form.address, library.MaxLinkLength
 	}
 }
 
@@ -150,25 +150,26 @@ func (m *tuiModel) handleSubscriptionKey(key tea.KeyPressMsg) tea.Cmd {
 		ctx, cfg, directory := m.ctx, m.config, m.directory
 		if form.manual {
 			return m.libraryTask("Adding VLESS profile…", func() libraryResult {
-				p, err := importManualVLESS(ctx, directory, address)
+				p, err := library.ImportManualVLESS(ctx, directory, address)
 				if err != nil {
 					return libraryResult{err: err}
 				}
-				id := shortHash(manualVLESSKey)
-				result := readLibraryResult(directory, importResult{group: manualVLESSGroup, imported: 1, collectionID: id})
-				result.focusProfile = shortHash(id + "\x00" + p.ID)
-				result.note = manualVLESSGroup + " · " + p.Name
+				result := readLibraryResult(directory, library.ImportResult{Group: p.Group, Profiles: 1, CollectionID: p.CollectionID})
+				result.focusProfile = p.ID
+				result.note = p.Group + " · " + p.Name
 				return result
 			})
 		}
-		group := cleanLabel(form.name)
+		group := library.CleanLabel(form.name)
 		hwid := strings.TrimSpace(form.hwid)
 		if hwid != "" && !deviceID.MatchString(hwid) {
 			m.libraryNote = "Enter a valid Remnawave device ID or leave it empty"
 			return nil
 		}
 		return m.libraryTask("Importing subscription…", func() libraryResult {
-			result, err := importSubscription(ctx, cfg, directory, address, group, hwid, group != "", true)
+			result, err := library.ImportSubscription(ctx, directory, address, library.ImportOptions{
+				Group: group, HWID: hwid, UserAgent: cfg.UserAgent, Named: group != "", AddOnly: true,
+			})
 			if err != nil {
 				return libraryResult{err: err}
 			}
@@ -180,24 +181,6 @@ func (m *tuiModel) handleSubscriptionKey(key tea.KeyPressMsg) tea.Cmd {
 	}
 	m.subscription = &form
 	return nil
-}
-
-func importManualVLESS(ctx context.Context, directory, address string) (profile, error) {
-	address = strings.TrimSpace(address)
-	u, err := url.Parse(address)
-	if err != nil || u.Scheme != "vless" || u.User == nil || u.User.Username() == "" || u.Hostname() == "" ||
-		strings.ContainsAny(address, "\r\n\t ") || utf8.RuneCountInString(address) > maxSubscriptionInput {
-		return profile{}, errors.New("Paste a single valid vless:// link")
-	}
-	port, err := strconv.ParseUint(u.Port(), 10, 16)
-	if err != nil || port == 0 {
-		return profile{}, errors.New("VLESS link must have a port between 1 and 65535")
-	}
-	profiles, _, err := parseProfiles([]byte(address), manualVLESSGroup)
-	if err != nil || len(profiles) != 1 || profiles[0].Protocol != "vless" || profiles[0].Endpoint == "" {
-		return profile{}, errors.New("Could not read the VLESS profile. Check the link and port")
-	}
-	return profiles[0], saveManualVLESS(ctx, directory, profiles[0])
 }
 
 func (m *tuiModel) refreshSelectedCollection() tea.Cmd {
@@ -225,28 +208,26 @@ func (m *tuiModel) refreshSelectedCollection() tea.Cmd {
 	}
 	ctx, directory := m.ctx, m.directory
 	return m.libraryTask("Refreshing "+p.Group+"…", func() libraryResult {
-		result, err := refreshSubscription(ctx, directory, p.CollectionID)
+		result, err := library.RefreshSubscription(ctx, directory, p.CollectionID)
 		if err != nil {
 			return libraryResult{err: err}
 		}
-		return readLibraryResult(directory, importResult{
-			group: result.group, imported: result.profiles, skipped: result.skipped, unchanged: result.unchanged,
-		})
+		return readLibraryResult(directory, result)
 	})
 }
 
-func readLibraryResult(directory string, result importResult) libraryResult {
-	profiles, err := loadProfiles(directory)
+func readLibraryResult(directory string, result library.ImportResult) libraryResult {
+	profiles, err := library.LoadProfiles(directory)
 	if err != nil {
-		return libraryResult{err: fmt.Errorf("Saved %s but could not reload profiles: %w", result.group, err)}
+		return libraryResult{err: fmt.Errorf("Saved %s but could not reload profiles: %w", result.Group, err)}
 	}
-	note := fmt.Sprintf("%s · %d saved", result.group, result.imported)
-	if result.unchanged {
-		note = fmt.Sprintf("%s unchanged · %d saved", result.group, result.imported)
-	} else if result.skipped > 0 {
-		note += fmt.Sprintf(" · %d unsupported entries skipped", result.skipped)
+	note := fmt.Sprintf("%s · %d saved", result.Group, result.Profiles)
+	if result.Unchanged {
+		note = fmt.Sprintf("%s unchanged · %d saved", result.Group, result.Profiles)
+	} else if result.Skipped > 0 {
+		note += fmt.Sprintf(" · %d unsupported entries skipped", result.Skipped)
 	}
-	return libraryResult{profiles: profiles, focusCollection: result.collectionID, note: note}
+	return libraryResult{profiles: profiles, focusCollection: result.CollectionID, note: note}
 }
 
 func (m *tuiModel) libraryTask(note string, run func() libraryResult) tea.Cmd {
@@ -272,7 +253,7 @@ func (m *tuiModel) finishLibraryChange(result libraryResult) {
 	m.libraryBusy = false
 	if result.err != nil {
 		if !errors.Is(result.err, context.Canceled) {
-			m.libraryNote = cleanLabel(result.err.Error())
+			m.libraryNote = library.CleanLabel(result.err.Error())
 		}
 		return
 	}
@@ -306,7 +287,7 @@ func (m *tuiModel) finishLibraryChange(result libraryResult) {
 	m.rebuildProfileFilter()
 	filtered := m.filtered()
 	index := -1
-	if match := refreshedFocus(m.profiles, selected); match >= 0 {
+	if match := library.MatchProfile(m.profiles, selected); match >= 0 {
 		id := m.profiles[match].ID
 		index = slices.IndexFunc(filtered, func(p profile) bool { return p.ID == id })
 	}
@@ -316,40 +297,6 @@ func (m *tuiModel) finishLibraryChange(result libraryResult) {
 		m.serverDetails = false
 		m.cursor = min(m.cursor, max(0, len(filtered)-1))
 	}
-}
-
-// A profile can retain focus after a rename or a change to its configuration.
-// Require a unique match in the library before considering the visible rows.
-func refreshedFocus(profiles []profile, selected profile) int {
-	if selected.ID == "" {
-		return -1
-	}
-	if index := slices.IndexFunc(profiles, func(p profile) bool { return p.ID == selected.ID }); index >= 0 {
-		return index
-	}
-	previous, _ := outboundFingerprint(selected)
-	sameConfig, sameEndpoint := -1, -1
-	configMatches, endpointMatches := 0, 0
-	for i, p := range profiles {
-		if p.CollectionID != selected.CollectionID || p.Protocol != selected.Protocol || p.Endpoint != selected.Endpoint {
-			continue
-		}
-		if fingerprint, err := outboundFingerprint(p); err == nil && fingerprint == previous {
-			configMatches++
-			sameConfig = i
-		}
-		if p.Name == selected.Name && p.Endpoint != "" && p.Transport == selected.Transport && p.Security == selected.Security {
-			endpointMatches++
-			sameEndpoint = i
-		}
-	}
-	if configMatches == 1 {
-		return sameConfig
-	}
-	if endpointMatches == 1 {
-		return sameEndpoint
-	}
-	return -1
 }
 
 func (m tuiModel) viewSubscription(header string, notes []string, width int, theme grotTheme) tea.View {
@@ -375,9 +322,9 @@ func (m tuiModel) viewSubscription(header string, notes []string, width int, the
 		}
 		link, err := url.Parse(strings.TrimSpace(form.address))
 		if err == nil && link.Hostname() != "" && (link.Scheme == "vless" && form.manual || !form.manual && (link.Scheme == "https" || link.Scheme == "http")) {
-			provider, scheme = cleanLabel(link.Hostname()), strings.ToUpper(link.Scheme)
+			provider, scheme = library.CleanLabel(link.Hostname()), strings.ToUpper(link.Scheme)
 			if !form.manual {
-				if _, err := subscriptionURL(form.address); err == nil {
+				if _, err := library.SubscriptionURL(form.address); err == nil {
 					hint, hintStyle = "Subscription URL format accepted", theme.accepted
 				}
 			}

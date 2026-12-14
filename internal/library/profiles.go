@@ -1,4 +1,5 @@
-package main
+// Package library imports, validates and stores profiles and subscriptions.
+package library
 
 import (
 	"bytes"
@@ -24,7 +25,8 @@ import (
 
 const subscriptionLimit = 2 << 20
 
-type profile struct {
+// Profile holds a standalone outbound or a validated outbound pool.
+type Profile struct {
 	ID           string          `json:"id"`
 	Name         string          `json:"name"`
 	Group        string          `json:"group"`
@@ -33,7 +35,7 @@ type profile struct {
 	Security     string          `json:"security"`
 	Endpoint     string          `json:"endpoint,omitempty"`
 	Outbound     json.RawMessage `json:"outbound"`
-	Pool         *routePool      `json:"pool,omitempty"`
+	Pool         *RoutePool      `json:"pool,omitempty"`
 	CollectionID string          `json:"-"`
 	Refreshable  bool            `json:"-"`
 }
@@ -58,7 +60,7 @@ type subscriptionResponse struct {
 
 func fetchSubscription(ctx context.Context, address string, headers http.Header, etag string) (subscriptionResponse, error) {
 	var result subscriptionResponse
-	u, err := subscriptionURL(address)
+	u, err := SubscriptionURL(address)
 	if err != nil {
 		return result, err
 	}
@@ -124,7 +126,7 @@ func validSubscriptionETag(etag string) bool {
 	return true
 }
 
-func subscriptionURL(address string) (*url.URL, error) {
+func SubscriptionURL(address string) (*url.URL, error) {
 	u, err := url.Parse(address)
 	if err != nil || u.Hostname() == "" || u.User != nil ||
 		(u.Scheme != "https" && !(u.Scheme == "http" && isLoopback(u.Hostname()))) {
@@ -137,14 +139,15 @@ func isLoopback(host string) bool {
 	return host == "localhost" || net.ParseIP(host).IsLoopback()
 }
 
-func parseProfiles(body []byte, group string) ([]profile, int, error) {
+// ParseProfiles returns unique profiles in input order and a count of skipped entries.
+func ParseProfiles(body []byte, group string) ([]Profile, int, error) {
 	data := bytes.TrimSpace(bytes.TrimPrefix(bytes.TrimSpace(body), []byte("\xef\xbb\xbf")))
 	if len(data) == 0 || data[0] == '<' {
 		return nil, 0, errors.New("expected a subscription payload with share links or Xray JSON")
 	}
-	var profiles []profile
+	var profiles []Profile
 	seen := map[string]bool{}
-	add := func(p profile) {
+	add := func(p Profile) {
 		identity, err := p.identityJSON()
 		if err != nil {
 			return
@@ -176,7 +179,7 @@ func parseProfiles(body []byte, group string) ([]profile, int, error) {
 	return profiles, skipped, nil
 }
 
-func importShareLinks(data []byte, group string, add func(profile)) int {
+func importShareLinks(data []byte, group string, add func(Profile)) int {
 	skipped := 0
 	if !bytes.Contains(data, []byte("://")) {
 		encoded := strings.Join(strings.Fields(string(data)), "")
@@ -200,7 +203,7 @@ func importShareLinks(data []byte, group string, add func(profile)) int {
 			skipped++
 			continue
 		}
-		if p, ok := makeProfile(config.Outbounds[0], group); ok {
+		if p, ok := MakeProfile(config.Outbounds[0], group); ok {
 			add(p)
 		} else {
 			skipped++
@@ -209,7 +212,8 @@ func importShareLinks(data []byte, group string, add func(profile)) int {
 	return skipped
 }
 
-func makeProfile(entry json.RawMessage, group string) (profile, bool) {
+// MakeProfile validates a single Xray outbound and strips provider-owned metadata.
+func MakeProfile(entry json.RawMessage, group string) (Profile, bool) {
 	var raw struct {
 		Protocol       string          `json:"protocol"`
 		Tag            string          `json:"tag"`
@@ -218,12 +222,12 @@ func makeProfile(entry json.RawMessage, group string) (profile, bool) {
 		ProxySettings  json.RawMessage `json:"proxySettings"`
 	}
 	if json.Unmarshal(entry, &raw) != nil || len(raw.ProxySettings) != 0 {
-		return profile{}, false
+		return Profile{}, false
 	}
 	switch raw.Protocol {
 	case "vless", "vmess", "trojan", "shadowsocks", "hysteria", "socks", "http":
 	default:
-		return profile{}, false
+		return Profile{}, false
 	}
 	type server struct {
 		Address string `json:"address"`
@@ -240,10 +244,10 @@ func makeProfile(entry json.RawMessage, group string) (profile, bool) {
 		Security string `json:"security"`
 	}
 	if json.Unmarshal(raw.Settings, &fields) != nil || !standaloneSettings(raw.Settings) {
-		return profile{}, false
+		return Profile{}, false
 	}
 	if len(raw.StreamSettings) != 0 && (json.Unmarshal(raw.StreamSettings, &stream) != nil || !safeStreamSettings(raw.StreamSettings)) {
-		return profile{}, false
+		return Profile{}, false
 	}
 	if fields.Address == "" && len(fields.Vnext) > 0 {
 		fields.server = fields.Vnext[0]
@@ -253,9 +257,9 @@ func makeProfile(entry json.RawMessage, group string) (profile, bool) {
 	}
 	endpoint := ""
 	if fields.Address != "" && fields.Port > 0 {
-		endpoint = net.JoinHostPort(cleanLabel(fields.Address), strconv.Itoa(int(fields.Port)))
+		endpoint = net.JoinHostPort(CleanLabel(fields.Address), strconv.Itoa(int(fields.Port)))
 	}
-	name := cmp.Or(cleanLabel(raw.Tag), endpoint)
+	name := cmp.Or(CleanLabel(raw.Tag), endpoint)
 	if name == "" {
 		name = strings.ToUpper(raw.Protocol)
 	}
@@ -265,17 +269,17 @@ func makeProfile(entry json.RawMessage, group string) (profile, bool) {
 		StreamSettings json.RawMessage `json:"streamSettings,omitempty"`
 	}{raw.Protocol, raw.Settings, raw.StreamSettings})
 	if err != nil {
-		return profile{}, false
+		return Profile{}, false
 	}
-	transport := cleanLabel(stream.Network)
+	transport := CleanLabel(stream.Network)
 	if transport == "" {
-		transport = cleanLabel(stream.Method)
+		transport = CleanLabel(stream.Method)
 	}
 	if transport == "" || transport == "raw" {
 		transport = "tcp"
 	}
-	security := cmp.Or(cleanLabel(stream.Security), "none")
-	return profile{
+	security := cmp.Or(CleanLabel(stream.Security), "none")
+	return Profile{
 		Name: name, Group: group, Protocol: raw.Protocol, Transport: transport,
 		Security: security, Endpoint: endpoint, Outbound: outbound,
 	}, true
@@ -310,7 +314,7 @@ func safeSettings(value any) bool {
 	return true
 }
 
-func cleanLabel(value string) string {
+func CleanLabel(value string) string {
 	return strings.TrimSpace(strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
 			return ' '

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"oretrace/geo"
+	"oretrace/internal/library"
 )
 
 // The registration selects an immutable version, so preparing an upgrade
@@ -145,8 +146,8 @@ func runOwner(ctx context.Context, in io.Reader, out io.Writer, run func(context
 	} else {
 		go func() { _, _ = reader.ReadByte(); cancel() }()
 	}
-	p, err := loadProfileByID(req.Directory, req.ID)
-	if err != nil && !errors.Is(err, errUnknownProfile) && !errors.Is(err, errAmbiguousProfile) {
+	p, err := library.LoadProfileByID(req.Directory, req.ID)
+	if err != nil && !errors.Is(err, library.ErrUnknownProfile) && !errors.Is(err, library.ErrAmbiguousProfile) {
 		return errors.New("cannot read stored TUN profiles")
 	}
 	if err != nil || p.ID != req.ID {

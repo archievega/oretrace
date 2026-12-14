@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"syscall"
 	"time"
+
+	"oretrace/internal/library"
 )
 
 const proxyTimeout = 45 * time.Second
@@ -42,7 +44,7 @@ func callProxyHelper(ctx context.Context, helper string, args ...string) (proxyR
 		return proxyResult{}, errors.New("macOS proxy helper did not return a result")
 	}
 	if err != nil || result.Status == "conflict" || result.Status == "error" {
-		return result, fmt.Errorf("macOS system proxy: %s", cleanLabel(result.Message))
+		return result, fmt.Errorf("macOS system proxy: %s", library.CleanLabel(result.Message))
 	}
 	return result, nil
 }
@@ -66,7 +68,7 @@ func proxyCommand(ctx context.Context, helper string, args []string, out io.Writ
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintln(out, cleanLabel(result.Message))
+	_, err = fmt.Fprintln(out, library.CleanLabel(result.Message))
 	return err
 }
 
@@ -76,7 +78,7 @@ func resolveMacOSHelper(helper string) (string, error) {
 	}
 	path, err := exec.LookPath(helper)
 	if err != nil {
-		return "", fmt.Errorf("macOS helper %s unavailable; configure its executable path", cleanLabel(helper))
+		return "", fmt.Errorf("macOS helper %s unavailable; configure its executable path", library.CleanLabel(helper))
 	}
 	return path, nil
 }

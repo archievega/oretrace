@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"oretrace/internal/library"
 )
 
 // Both outbounds redirect to loopback. Gate the observatory's first result
@@ -46,7 +48,7 @@ func TestUTUNColdPool(t *testing.T) {
 	outbound := func(s *httptest.Server) json.RawMessage {
 		return json.RawMessage(fmt.Sprintf(`{"protocol":"freedom","settings":{"redirect":%q}}`, s.Listener.Addr().String()))
 	}
-	p := profile{Pool: &routePool{Members: []json.RawMessage{outbound(slow), outbound(healthy)}}}
+	p := profile{Pool: &library.RoutePool{Members: []json.RawMessage{outbound(slow), outbound(healthy)}}}
 	l, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		t.Fatal(err)

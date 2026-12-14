@@ -20,6 +20,8 @@ import (
 	"unicode/utf8"
 
 	"oretrace/geo"
+	"oretrace/internal/library"
+	"oretrace/internal/privatefile"
 )
 
 // Independent of subscriptions. Provider routing rules never become local
@@ -142,14 +144,14 @@ func (p splitPolicy) validated() (splitPolicy, error) {
 
 func loadPolicy(directory string) (splitPolicy, error) {
 	initial := splitPolicy{Preset: "full", Rules: splitRules{}}
-	dir, err := profileDirectory(directory, false)
+	dir, err := library.Directory(directory, false)
 	if errors.Is(err, os.ErrNotExist) {
 		return initial, nil
 	}
 	if err != nil {
 		return splitPolicy{}, err
 	}
-	data, err := readCollectionFile(filepath.Join(dir, splitFile))
+	data, err := privatefile.Read(filepath.Join(dir, splitFile))
 	if errors.Is(err, os.ErrNotExist) {
 		return initial, nil
 	}
@@ -203,12 +205,12 @@ func (p splitPolicy) revision() string {
 }
 
 func changePolicy(ctx context.Context, directory string, edit func(*splitPolicy) error) (splitPolicy, error) {
-	dir, err := profileDirectory(directory, true)
+	dir, err := library.Directory(directory, true)
 	if err != nil {
 		return splitPolicy{}, err
 	}
 	var updated splitPolicy
-	err = withProfileStoreLock(ctx, dir, func() error {
+	err = privatefile.WithLock(ctx, dir, func() error {
 		p, e := loadPolicy(directory)
 		if e != nil {
 			return e
@@ -223,7 +225,7 @@ func changePolicy(ctx context.Context, directory string, edit func(*splitPolicy)
 		if _, e = updated.activeRules(); e != nil {
 			return e
 		}
-		if e = writePrivateJSON(dir, splitFile, updated); e != nil {
+		if e = privatefile.WriteJSON(dir, splitFile, updated); e != nil {
 			return errors.New("could not save split settings")
 		}
 		return nil
@@ -233,11 +235,11 @@ func changePolicy(ctx context.Context, directory string, edit func(*splitPolicy)
 
 func splitCommand(ctx context.Context, directory string, args []string, w io.Writer) error {
 	if len(args) == 1 && args[0] == "reset" {
-		dir, err := profileDirectory(directory, true)
+		dir, err := library.Directory(directory, true)
 		if err != nil {
 			return err
 		}
-		return withProfileStoreLock(ctx, dir, func() error {
+		return privatefile.WithLock(ctx, dir, func() error {
 			backup, err := os.MkdirTemp(dir, ".split-backup-")
 			if err != nil {
 				return err

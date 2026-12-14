@@ -6,6 +6,8 @@ import (
 	"io"
 	"path/filepath"
 	"time"
+
+	"oretrace/internal/privatefile"
 )
 
 const resumeFile = "last-resume.json"
@@ -111,11 +113,11 @@ func (j *resumeJournal) flush() {
 		return
 	}
 	j.lastWrite = time.Now()
-	j.dirty = writePrivateJSON(j.dir, resumeFile, j.episodes) != nil
+	j.dirty = privatefile.WriteJSON(j.dir, resumeFile, j.episodes) != nil
 }
 
 func printLastResume(out io.Writer, dir string) {
-	data, err := readCollectionFile(filepath.Join(dir, resumeFile))
+	data, err := privatefile.Read(filepath.Join(dir, resumeFile))
 	var episodes []resumeEpisode
 	if err != nil || json.Unmarshal(data, &episodes) != nil || len(episodes) == 0 {
 		return

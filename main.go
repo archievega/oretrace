@@ -23,6 +23,7 @@ import (
 
 	"oretrace/geo"
 	"oretrace/internal/ipc"
+	"oretrace/internal/library"
 )
 
 const version = "0.1.0-dev"
@@ -232,7 +233,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	case "connect":
 		return connectCommand(ctx, cfg, *configDir, args, stdin, stdout, stderr)
 	}
-	profiles, err := loadProfiles(*configDir)
+	profiles, err := library.LoadProfiles(*configDir)
 	if err != nil {
 		return err
 	}
@@ -287,7 +288,7 @@ func connectCommand(ctx context.Context, cfg settings, directory string, args []
 	remembered := false
 	return runSession(ctx, cfg, p, func(event sessionEvent) {
 		if event.State == tunSwitched {
-			if next, err := loadProfileByID(directory, event.Detail); err == nil {
+			if next, err := library.LoadProfileByID(directory, event.Detail); err == nil {
 				p = next
 				remembered = false
 			}
@@ -298,7 +299,7 @@ func connectCommand(ctx context.Context, cfg settings, directory string, args []
 		}
 		if event.State == online && !remembered {
 			remembered = true
-			if err := rememberProfile(directory, p); err != nil {
+			if err := library.RememberProfile(directory, p); err != nil {
 				fmt.Fprintln(stderr, "Could not remember the verified profile")
 			}
 		}
@@ -307,16 +308,16 @@ func connectCommand(ctx context.Context, cfg settings, directory string, args []
 
 func connectProfile(directory string, args []string) (profile, error) {
 	if len(args) == 1 && args[0] != "--last" {
-		return loadProfileByID(directory, args[0])
+		return library.LoadProfileByID(directory, args[0])
 	}
-	profiles, err := loadProfiles(directory)
+	profiles, err := library.LoadProfiles(directory)
 	if err != nil {
 		return profile{}, err
 	}
 	if len(args) != 1 {
 		return profile{}, errors.New("usage: oretrace connect ID | --last")
 	}
-	index, err := recentProfile(directory, profiles)
+	index, err := library.RecentProfile(directory, profiles)
 	if errors.Is(err, os.ErrNotExist) {
 		return profile{}, errors.New("there is no previously verified profile")
 	}
@@ -329,7 +330,7 @@ func connectProfile(directory string, args []string) (profile, error) {
 func readSettings(directory string) (settings, error) {
 	cfg := settings{
 		Xray: "xray", SOCKSPort: 11080, ProbeURL: defaultProbeURL,
-		Accent: "#52E4B0", UserAgent: defaultSubscriptionUserAgent, ProxyHelper: "oretrace-macos-proxy",
+		Accent: "#52E4B0", UserAgent: library.DefaultSubscriptionUserAgent, ProxyHelper: "oretrace-macos-proxy",
 		TunnelHelper: "oretrace-macos-tunnel",
 	}
 	file, err := os.Open(filepath.Join(directory, "settings.json"))
@@ -387,7 +388,7 @@ func importProfiles(ctx context.Context, cfg settings, directory string, args []
 	if *hwid != "" && !deviceID.MatchString(*hwid) {
 		return errors.New("invalid Remnawave device ID")
 	}
-	group := cleanLabel(*name)
+	group := library.CleanLabel(*name)
 	source := ""
 	if *filename != "" {
 		f, err := os.Open(*filename)
@@ -398,90 +399,23 @@ func importProfiles(ctx context.Context, cfg settings, directory string, args []
 		in = f
 		source, _ = filepath.Abs(*filename)
 		if group == "" {
-			group = cleanLabel(filepath.Base(*filename))
+			group = library.CleanLabel(filepath.Base(*filename))
 		}
 	}
-	body, err := boundedRead(in)
+	result, err := library.Import(ctx, directory, source, in, library.ImportOptions{
+		Group: group, UserAgent: cfg.UserAgent, HWID: *hwid, Named: *name != "",
+	})
 	if err != nil {
 		return err
 	}
-	text := strings.TrimSpace(string(body))
-	if !strings.ContainsAny(text, "\r\n") && (strings.HasPrefix(text, "https://") || strings.HasPrefix(text, "http://")) {
-		result, err := importSubscription(ctx, cfg, directory, text, group, *hwid, *name != "", false)
-		if err != nil {
-			return err
-		}
-		printImportResult(out, result)
-		return nil
-	}
-	if group == "" {
-		group = "Imported"
-	}
-	if *name != "" {
-		source = "named:" + group
-	} else if source == "" {
-		source = "input:" + shortHash(string(body))
-	}
-	profiles, skipped, err := parseProfiles(body, group)
-	if err != nil {
-		return err
-	}
-	if err := saveProfiles(directory, source, profiles); err != nil {
-		return err
-	}
-	printImportResult(out, importResult{group: group, imported: len(profiles), skipped: skipped})
+	printImportResult(out, result)
 	return nil
 }
 
-type importResult struct {
-	group             string
-	imported, skipped int
-	unchanged         bool
-	collectionID      string
-}
-
-func importSubscription(ctx context.Context, cfg settings, directory, address, group, hwid string, named, addOnly bool) (importResult, error) {
-	u, err := subscriptionURL(address)
-	if err != nil {
-		return importResult{}, err
-	}
-	if group == "" {
-		group = cleanLabel(u.Hostname())
-	}
-	source := (subscriptionSource{URL: address, Group: group, UserAgent: cfg.UserAgent, HWID: hwid}).withCurrentUserAgent()
-	key := address
-	if named {
-		key = "named:" + group
-	}
-	if addOnly {
-		if err := checkNewSubscription(ctx, directory, key, source); err != nil {
-			return importResult{}, err
-		}
-	}
-	response, err := fetchSubscription(ctx, address, source.headers(), "")
-	if err != nil {
-		return importResult{}, err
-	}
-	if !named && response.title != "" {
-		group = response.title
-	}
-	profiles, skipped, err := parseProfiles(response.body, group)
-	if err != nil {
-		return importResult{}, err
-	}
-	if err := ctx.Err(); err != nil {
-		return importResult{}, err
-	}
-	if err := storeSubscription(ctx, directory, key, profiles, source, response.validator(), addOnly); err != nil {
-		return importResult{}, err
-	}
-	return importResult{group: group, imported: len(profiles), skipped: skipped, collectionID: shortHash(key)}, nil
-}
-
-func printImportResult(out io.Writer, result importResult) {
-	fmt.Fprintf(out, "Imported %d profile(s) into %s", result.imported, result.group)
-	if result.skipped > 0 {
-		fmt.Fprintf(out, " · skipped %d invalid or unsupported entries", result.skipped)
+func printImportResult(out io.Writer, result library.ImportResult) {
+	fmt.Fprintf(out, "Imported %d profile(s) into %s", result.Profiles, result.Group)
+	if result.Skipped > 0 {
+		fmt.Fprintf(out, " · skipped %d invalid or unsupported entries", result.Skipped)
 	}
 	fmt.Fprintln(out)
 }
@@ -490,7 +424,7 @@ func listSubscriptions(directory string, args []string, out io.Writer) error {
 	if len(args) > 1 || (len(args) == 1 && args[0] != "--json") {
 		return errors.New("usage: oretrace subscriptions [--json]")
 	}
-	subscriptions, err := loadSubscriptions(directory)
+	subscriptions, err := library.LoadSubscriptions(directory)
 	if err != nil {
 		return err
 	}
@@ -509,18 +443,18 @@ func refreshSubscriptions(ctx context.Context, directory string, args []string, 
 	if len(args) != 1 {
 		return errors.New("usage: oretrace refresh ID | --all")
 	}
-	subscriptions, err := loadSubscriptions(directory)
+	subscriptions, err := library.LoadSubscriptions(directory)
 	if err != nil {
 		return err
 	}
 	if args[0] != "--all" {
-		subscriptions = slices.DeleteFunc(subscriptions, func(sub savedSubscription) bool { return sub.ID != args[0] })
+		subscriptions = slices.DeleteFunc(subscriptions, func(sub library.SavedSubscription) bool { return sub.ID != args[0] })
 	}
 	if len(subscriptions) == 0 {
 		return errors.New("no matching subscription; run oretrace subscriptions")
 	}
 	type outcome struct {
-		subscriptionRefresh
+		library.ImportResult
 		err       error
 		attempted bool
 	}
@@ -539,8 +473,8 @@ func refreshSubscriptions(ctx context.Context, directory string, args []string, 
 				if ctx.Err() != nil {
 					return
 				}
-				result, err := refreshSubscription(ctx, directory, subscriptions[i].ID)
-				results[i] = outcome{subscriptionRefresh: result, err: err, attempted: true}
+				result, err := library.RefreshSubscription(ctx, directory, subscriptions[i].ID)
+				results[i] = outcome{ImportResult: result, err: err, attempted: true}
 			}
 		})
 	}
@@ -553,10 +487,10 @@ func refreshSubscriptions(ctx context.Context, directory string, args []string, 
 			continue
 		case result.err != nil:
 			failures = append(failures, fmt.Errorf("%s: %w", sub.Group, result.err))
-		case result.unchanged:
-			fmt.Fprintf(out, "%s unchanged · %d saved profile(s)\n", sub.Group, result.profiles)
+		case result.Unchanged:
+			fmt.Fprintf(out, "%s unchanged · %d saved profile(s)\n", sub.Group, result.Profiles)
 		default:
-			printImportResult(out, importResult{group: result.group, imported: result.profiles, skipped: result.skipped})
+			printImportResult(out, result.ImportResult)
 		}
 	}
 	if err := ctx.Err(); err != nil {
@@ -567,16 +501,9 @@ func refreshSubscriptions(ctx context.Context, directory string, args []string, 
 
 func doctor(cfg settings, directory string, out io.Writer) error {
 	fmt.Fprintf(out, "Oretrace %s · %s/%s\n", version, runtime.GOOS, runtime.GOARCH)
-	collections, err := loadCollections(directory, "")
+	profiles, subscriptions, err := library.Counts(directory)
 	if err != nil {
 		return err
-	}
-	var profiles, subscriptions int
-	for _, collection := range collections {
-		profiles += len(collection.Profiles)
-		if collection.refreshable() {
-			subscriptions++
-		}
 	}
 	fmt.Fprintf(out, "Profiles: %d · refreshable subscriptions: %d\n", profiles, subscriptions)
 	if runtime.GOOS == "darwin" {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"oretrace/internal/ipc"
+	"oretrace/internal/library"
 )
 
 // Only expose the display fields. Profiles can contain credentials and entire
@@ -53,7 +54,7 @@ func (s *traySession) target(id string) (trayProfile, bool) {
 		target, ok := s.library.targets[id]
 		return target, ok
 	}
-	p, err := loadProfileByID(s.directory, id)
+	p, err := library.LoadProfileByID(s.directory, id)
 	if err != nil || p.ID != id {
 		return trayProfile{}, false
 	}

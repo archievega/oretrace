@@ -7,6 +7,8 @@ import (
 	"io"
 	"path/filepath"
 	"time"
+
+	"oretrace/internal/privatefile"
 )
 
 const (
@@ -141,12 +143,12 @@ func (r *tunReport) finish(stopped bool, err error) {
 func (r tunReport) save(dir string) {
 	if dir != "" {
 		r.At = time.Now()
-		_ = writePrivateJSON(dir, tunReportFile, r)
+		_ = privatefile.WriteJSON(dir, tunReportFile, r)
 	}
 }
 
 func printTUNReport(out io.Writer, dir string) {
-	data, err := readCollectionFile(filepath.Join(dir, tunReportFile))
+	data, err := privatefile.Read(filepath.Join(dir, tunReportFile))
 	var r tunReport
 	if err == nil && json.Unmarshal(data, &r) == nil {
 		fmt.Fprintf(out, "Last TUN event: %s · %q · %q\n", r.At.Format(time.RFC3339), r.Stage, r.Result)

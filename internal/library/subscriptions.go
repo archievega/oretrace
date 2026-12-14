@@ -1,4 +1,4 @@
-package main
+package library
 
 import (
 	"bytes"
@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"oretrace/internal/privatefile"
 )
 
 type subscriptionSource struct {
@@ -23,16 +25,17 @@ type subscriptionSource struct {
 	HWID      string `json:"hwid,omitempty"`
 }
 
-const defaultSubscriptionUserAgent = "Happ/3.3.6"
+const DefaultSubscriptionUserAgent = "Happ/3.3.6"
 
 func (s subscriptionSource) withCurrentUserAgent() subscriptionSource {
 	if s.UserAgent == "Oretrace/0.1.0-dev" {
-		s.UserAgent = defaultSubscriptionUserAgent
+		s.UserAgent = DefaultSubscriptionUserAgent
 	}
 	return s
 }
 
-type savedSubscription struct {
+// SavedSubscription is a display-safe summary that omits the URL and request headers.
+type SavedSubscription struct {
 	ID           string    `json:"id"`
 	Group        string    `json:"group"`
 	ProfileCount int       `json:"profileCount"`
@@ -51,20 +54,20 @@ func (s subscriptionSource) headers() http.Header {
 }
 
 func checkNewSubscription(ctx context.Context, directory, key string, source subscriptionSource) error {
-	dir, err := profileDirectory(directory, false)
+	dir, err := Directory(directory, false)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	return withProfileStoreLock(ctx, dir, func() error {
+	return privatefile.WithLock(ctx, dir, func() error {
 		return checkSubscriptionSource(dir, shortHash(key), source)
 	})
 }
 
 func checkSubscriptionSource(dir, id string, source subscriptionSource) error {
-	data, err := readCollectionFile(filepath.Join(dir, id+".json"))
+	data, err := privatefile.Read(filepath.Join(dir, id+".json"))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -78,8 +81,8 @@ func checkSubscriptionSource(dir, id string, source subscriptionSource) error {
 	return nil
 }
 
-func storeSubscription(ctx context.Context, directory, key string, profiles []profile, source subscriptionSource, validator responseValidator, addOnly bool) error {
-	if _, err := subscriptionURL(source.URL); err != nil {
+func storeSubscription(ctx context.Context, directory, key string, profiles []Profile, source subscriptionSource, validator responseValidator, addOnly bool) error {
+	if _, err := SubscriptionURL(source.URL); err != nil {
 		return err
 	}
 	if len(profiles) == 0 {
@@ -88,12 +91,12 @@ func storeSubscription(ctx context.Context, directory, key string, profiles []pr
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	dir, err := profileDirectory(directory, true)
+	dir, err := Directory(directory, true)
 	if err != nil {
 		return err
 	}
 	id := shortHash(key)
-	return withProfileStoreLock(ctx, dir, func() error {
+	return privatefile.WithLock(ctx, dir, func() error {
 		if addOnly {
 			if err := checkSubscriptionSource(dir, id, source); err != nil {
 				return err
@@ -109,17 +112,17 @@ func storeSubscription(ctx context.Context, directory, key string, profiles []pr
 	})
 }
 
-func loadSubscriptions(directory string) ([]savedSubscription, error) {
+func LoadSubscriptions(directory string) ([]SavedSubscription, error) {
 	collections, err := loadCollections(directory, "")
 	if err != nil {
 		return nil, err
 	}
-	subscriptions := make([]savedSubscription, 0, len(collections))
+	subscriptions := make([]SavedSubscription, 0, len(collections))
 	for _, collection := range collections {
 		if !collection.refreshable() {
 			continue
 		}
-		subscriptions = append(subscriptions, savedSubscription{
+		subscriptions = append(subscriptions, SavedSubscription{
 			ID: collection.ID, Group: collection.displayGroup(),
 			ProfileCount: len(collection.Profiles), RefreshedAt: collection.RefreshedAt,
 		})
@@ -145,14 +148,14 @@ func subscriptionTitle(raw string) string {
 	if len(title) > 512 || !utf8.ValidString(title) {
 		return ""
 	}
-	return cleanLabel(title)
+	return CleanLabel(title)
 }
 
 func (c profileCollection) displayGroup() string {
 	if len(c.Profiles) > 0 && c.Profiles[0].Group != "" {
-		return cleanLabel(c.Profiles[0].Group)
+		return CleanLabel(c.Profiles[0].Group)
 	}
-	return cleanLabel(c.Source.Group)
+	return CleanLabel(c.Source.Group)
 }
 
 type responseValidator struct {
@@ -166,18 +169,13 @@ func (r subscriptionResponse) validator() responseValidator {
 	return responseValidator{ETag: r.etag, Digest: hex.EncodeToString(digest[:]), Parser: subscriptionParserVersion}
 }
 
-type subscriptionRefresh struct {
-	group             string
-	profiles, skipped int
-	unchanged         bool
-}
-
-func refreshSubscription(ctx context.Context, directory, id string) (subscriptionRefresh, error) {
-	var result subscriptionRefresh
+// RefreshSubscription replaces a subscription only if it was unchanged during the fetch.
+func RefreshSubscription(ctx context.Context, directory, id string) (ImportResult, error) {
+	var result ImportResult
 	if !isSubscriptionID(id) {
 		return result, errors.New("invalid subscription ID; run oretrace subscriptions")
 	}
-	dir, err := profileDirectory(directory, false)
+	dir, err := Directory(directory, false)
 	if errors.Is(err, os.ErrNotExist) {
 		return result, errors.New("unknown subscription ID; run oretrace subscriptions")
 	}
@@ -185,7 +183,7 @@ func refreshSubscription(ctx context.Context, directory, id string) (subscriptio
 		return result, err
 	}
 	path := filepath.Join(dir, id+".json")
-	before, err := readCollectionFile(path)
+	before, err := privatefile.Read(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return result, errors.New("unknown subscription ID; run oretrace subscriptions")
 	}
@@ -213,37 +211,37 @@ func refreshSubscription(ctx context.Context, directory, id string) (subscriptio
 	if err != nil {
 		return result, err
 	}
-	result.unchanged = response.notModified
+	result.Unchanged = response.notModified
 	if !response.notModified {
 		collection.Validator = response.validator()
-		group := cleanLabel(source.Group)
+		group := CleanLabel(source.Group)
 		if id == shortHash(source.URL) {
 			group = collection.displayGroup()
 			if response.title != "" {
 				group = response.title
 			}
 		}
-		result.unchanged = collection.Validator.Digest == previous.Digest && group == collection.displayGroup()
-		if !result.unchanged {
-			collection.Profiles, result.skipped, err = parseProfiles(response.body, group)
+		result.Unchanged = collection.Validator.Digest == previous.Digest && group == collection.displayGroup()
+		if !result.Unchanged {
+			collection.Profiles, result.Skipped, err = ParseProfiles(response.body, group)
 			if err != nil {
 				return result, err
 			}
 			collection.RefreshedAt = time.Now().UTC()
 		}
 	}
-	result.group = collection.displayGroup()
-	result.profiles = len(collection.Profiles)
+	result.Group = collection.displayGroup()
+	result.Profiles = len(collection.Profiles)
 	collection.Source = &source
-	err = withProfileStoreLock(ctx, dir, func() error {
-		current, err := readCollectionFile(path)
+	err = privatefile.WithLock(ctx, dir, func() error {
+		current, err := privatefile.Read(path)
 		if errors.Is(err, os.ErrNotExist) || (err == nil && !bytes.Equal(current, before)) {
 			return errors.New("subscription changed while refreshing; try again")
 		}
 		if err != nil {
 			return err
 		}
-		if !userAgentChanged && result.unchanged && collection.Validator == previous {
+		if !userAgentChanged && result.Unchanged && collection.Validator == previous {
 			return nil
 		}
 		return writeCollection(dir, id, collection)

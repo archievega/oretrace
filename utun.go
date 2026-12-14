@@ -18,6 +18,7 @@ import (
 	"oretrace/internal/endpoint"
 
 	"golang.org/x/net/proxy"
+	"oretrace/internal/library"
 )
 
 const (
@@ -120,7 +121,7 @@ func prepareUTUNProfileWithGrace(ctx context.Context, p profile, resolve endpoin
 		if ctx.Err() != nil {
 			return profile{}, ctx.Err()
 		}
-		candidate, ok := makeProfile(raw, p.Group)
+		candidate, ok := library.MakeProfile(raw, p.Group)
 		if !ok {
 			continue
 		}
@@ -156,7 +157,7 @@ func prepareUTUNProfileWithGrace(ctx context.Context, p profile, resolve endpoin
 	if err := ctx.Err(); err != nil {
 		return profile{}, err
 	}
-	pool := &routePool{Members: pinned[:0]}
+	pool := &library.RoutePool{Members: pinned[:0]}
 	for i, raw := range pinned {
 		if len(raw) == 0 {
 			pool.Skipped++

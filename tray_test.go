@@ -13,18 +13,20 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"oretrace/internal/library"
 )
 
 func TestTrayReconnectAfterDarkWake(t *testing.T) {
 	dir := t.TempDir()
-	profiles, _, err := parseProfiles([]byte("vless://11111111-1111-4111-8111-111111111111@de.example:443#DE"), "Lab")
+	profiles, _, err := library.ParseProfiles([]byte("vless://11111111-1111-4111-8111-111111111111@de.example:443#DE"), "Lab")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := saveProfiles(dir, "test", profiles); err != nil {
+	if err := library.SaveProfiles(dir, "test", profiles); err != nil {
 		t.Fatal(err)
 	}
-	profiles, err = loadProfiles(dir)
+	profiles, err = library.LoadProfiles(dir)
 	if err != nil || len(profiles) != 1 {
 		t.Fatal(err)
 	}
@@ -117,24 +119,24 @@ echo 'TUN verified — HTTP 204 · 57 ms' >&2
 
 func TestTrayProfileCacheInvalidatesOnReplacement(t *testing.T) {
 	dir := t.TempDir()
-	ps, _, err := parseProfiles([]byte(sampleSubscription), "test")
+	ps, _, err := library.ParseProfiles([]byte(sampleSubscription), "test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := saveProfiles(dir, "cache", ps); err != nil {
+	if err := library.SaveProfiles(dir, "cache", ps); err != nil {
 		t.Fatal(err)
 	}
-	var library trayLibrary
-	library.load(dir)
-	s := traySession{directory: dir, library: &library}
-	id := library.Servers[0].ID
-	if _, ok := s.target(id); !ok || !library.current(dir) {
+	var cache trayLibrary
+	cache.load(dir)
+	s := traySession{directory: dir, library: &cache}
+	id := cache.Servers[0].ID
+	if _, ok := s.target(id); !ok || !cache.current(dir) {
 		t.Fatal("missing cached profile")
 	}
-	if !library.verified(dir, id) || library.verified(dir, id) {
-		t.Fatal("redundant library update")
+	if !cache.verified(dir, id) || cache.verified(dir, id) {
+		t.Fatal("redundant cache update")
 	}
-	if err := saveProfiles(dir, "cache", nil); err != nil {
+	if err := library.SaveProfiles(dir, "cache", nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := s.target(id); ok {
@@ -163,14 +165,14 @@ func TestTrayReconnectRequiresPriorVerificationAndHelper(t *testing.T) {
 func TestTrayLifecycle(t *testing.T) {
 	dir := t.TempDir()
 	const prefix = "vless://11111111-1111-4111-8111-111111111111@"
-	ps, _, err := parseProfiles([]byte(prefix+"de.example:443#DE\n"+prefix+"fi.example:443#FI"), "Lab")
+	ps, _, err := library.ParseProfiles([]byte(prefix+"de.example:443#DE\n"+prefix+"fi.example:443#FI"), "Lab")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = saveProfiles(dir, "test", ps); err != nil {
+	if err = library.SaveProfiles(dir, "test", ps); err != nil {
 		t.Fatal(err)
 	}
-	ps, err = loadProfiles(dir)
+	ps, err = library.LoadProfiles(dir)
 	if err != nil || len(ps) != 2 {
 		t.Fatal(err)
 	}
@@ -340,12 +342,12 @@ func TestTrayMenuPrivacyAndDuplicates(t *testing.T) {
 	for i := range 500 {
 		fmt.Fprintf(&raw, "vless://%s@node-%d.example:443#Germany\n", secret, i)
 	}
-	profiles, _, err := parseProfiles([]byte(raw.String()), "Home")
+	profiles, _, err := library.ParseProfiles([]byte(raw.String()), "Home")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, collection := range []string{"a", "b"} {
-		if err := saveProfiles(dir, collection, profiles); err != nil {
+		if err := library.SaveProfiles(dir, collection, profiles); err != nil {
 			t.Fatal(err)
 		}
 	}

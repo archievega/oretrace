@@ -15,6 +15,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"oretrace/internal/library"
 )
 
 type trayRequest struct {
@@ -103,7 +105,7 @@ func trayCommand(ctx context.Context, cfg settings, directory string, args []str
 	}
 	if action == "attach" {
 		_ = conn.SetReadDeadline(time.Time{})
-		profiles, err := loadProfiles(directory)
+		profiles, err := library.LoadProfiles(directory)
 		if err != nil {
 			return err
 		}

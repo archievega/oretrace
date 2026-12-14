@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
+
+	"oretrace/internal/library"
 )
 
 func TestTUNSwitchGate(t *testing.T) {
@@ -125,7 +127,7 @@ func TestLiveTUNCoreSwitch(t *testing.T) {
 	established("DE")
 	for i, action := range []string{"rollback", "confirm"} {
 		if i == 1 {
-			next.Pool = &routePool{Members: []json.RawMessage{next.Outbound, next.Outbound}}
+			next.Pool = &library.RoutePool{Members: []json.RawMessage{next.Outbound, next.Outbound}}
 		}
 		plan, err := tunPlan(next, target, "", 0, nil, fmt.Sprint(i), nil)
 		if err != nil || !change(coreChange{Action: "stage", Config: plan}) {

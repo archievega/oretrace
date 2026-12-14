@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
+
+	"oretrace/internal/library"
 )
 
 // Stage only changes the private SOCKS inbound. Commit atomically changes
@@ -60,7 +62,7 @@ func (r *sessionRecovery) bindSwitch(cfg settings, proxy *url.URL, control coreC
 		}()
 		var candidate, pinned profile
 		build := func(ctx context.Context) (coreChange, error) {
-			p, err := loadProfileByID(cfg.profileDir, request.ID)
+			p, err := library.LoadProfileByID(cfg.profileDir, request.ID)
 			if err != nil || p.ID != request.ID {
 				return coreChange{}, errors.New("profile changed")
 			}

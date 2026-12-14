@@ -95,7 +95,7 @@ func buildSessionConfig(p profile, probeURL string, inbounds any) (*sessionConfi
 func buildTaggedSession(p profile, probeURL string, inbounds any, prefix, balancer string) (*sessionConfig, error) {
 	config := &sessionConfig{Log: map[string]string{"loglevel": "warning"}, Inbounds: inbounds}
 	if p.Pool == nil || probeURL == "" {
-		config.Outbounds = []any{p.checkOutbound()}
+		config.Outbounds = []any{p.CheckOutbound()}
 		return config, nil
 	}
 	for i, raw := range p.Pool.Members {

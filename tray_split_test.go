@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"oretrace/internal/library"
 )
 
 func TestSplitMenuRoundTrip(t *testing.T) {
@@ -57,7 +59,7 @@ func TestSplitMenuRoundTrip(t *testing.T) {
 }
 func TestSplitPreservesPreviousPolicy(t *testing.T) {
 	dir := t.TempDir()
-	store, err := profileDirectory(dir, true)
+	store, err := library.Directory(dir, true)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -26,6 +26,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"golang.org/x/net/dns/dnsmessage"
 	"golang.org/x/sys/unix"
+
+	"oretrace/internal/library"
 )
 
 func TestTUNChoiceAndPortal(t *testing.T) {
@@ -46,7 +48,7 @@ func TestTUNChoiceAndPortal(t *testing.T) {
 }
 
 func TestTUNProfilePreservesPoolAndTLS(t *testing.T) {
-	profiles, _, err := parseProfiles([]byte(sampleSubscription), "Fixture")
+	profiles, _, err := library.ParseProfiles([]byte(sampleSubscription), "Fixture")
 	if err != nil {
 		t.Fatal(err)
 	}

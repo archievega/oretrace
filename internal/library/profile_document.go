@@ -1,4 +1,4 @@
-package main
+package library
 
 import (
 	"bytes"
@@ -9,34 +9,34 @@ import (
 
 // Only the outbound pool crosses the trust boundary. Listener, routing rules,
 // DNS, log files and observatory destinations belong to the local client.
-type routePool struct {
+type RoutePool struct {
 	Skipped  int               `json:"skipped,omitempty"`
 	Members  []json.RawMessage `json:"members"`
 	Fallback int               `json:"fallback"`
 }
 
-func (p profile) checkOutbound() json.RawMessage {
+func (p Profile) CheckOutbound() json.RawMessage {
 	if p.Pool == nil {
 		return p.Outbound
 	}
 	return p.Pool.Members[p.Pool.Fallback]
 }
 
-func (p profile) identityJSON() ([]byte, error) {
+func (p Profile) identityJSON() ([]byte, error) {
 	if p.Pool == nil {
 		return p.Outbound, nil
 	}
 	return json.Marshal(p.Pool)
 }
 
-func restoreProfile(stored profile) (profile, bool) {
-	p, ok := makeProfile(stored.Outbound, cleanLabel(stored.Group))
+func restoreProfile(stored Profile) (Profile, bool) {
+	p, ok := MakeProfile(stored.Outbound, CleanLabel(stored.Group))
 	pool := stored.Pool
 	if !ok || pool == nil {
 		return p, ok
 	}
 	if pool.Fallback < 0 || pool.Fallback >= len(pool.Members) {
-		return profile{}, false
+		return Profile{}, false
 	}
 	for i, raw := range pool.Members {
 		// The store normally repeats the first member as the main outbound.
@@ -45,9 +45,9 @@ func restoreProfile(stored profile) (profile, bool) {
 			pool.Members[i] = p.Outbound
 			continue
 		}
-		member, ok := makeProfile(raw, p.Group)
+		member, ok := MakeProfile(raw, p.Group)
 		if !ok {
-			return profile{}, false
+			return Profile{}, false
 		}
 		if i == 0 {
 			p = member
@@ -72,13 +72,13 @@ type xrayDocument struct {
 	}
 }
 
-func importXrayDocument(raw json.RawMessage, group string, add func(profile)) int {
+func importXrayDocument(raw json.RawMessage, group string, add func(Profile)) int {
 	var doc xrayDocument
 	if json.Unmarshal(raw, &doc) != nil {
 		return 1
 	}
 	if doc.Protocol != "" {
-		if p, ok := makeProfile(raw, group); ok {
+		if p, ok := MakeProfile(raw, group); ok {
 			add(p)
 			return 0
 		}
@@ -108,7 +108,7 @@ func importXrayDocument(raw json.RawMessage, group string, add func(profile)) in
 			return 1
 		}
 	}
-	var candidates []profile
+	var candidates []Profile
 	skipped, fallbackIndex := 0, 0
 	for _, outbound := range doc.Outbounds {
 		var meta struct{ Tag, Protocol string }
@@ -126,7 +126,7 @@ func importXrayDocument(raw json.RawMessage, group string, add func(profile)) in
 		case "freedom", "blackhole", "dns":
 			continue
 		}
-		p, ok := makeProfile(outbound, group)
+		p, ok := MakeProfile(outbound, group)
 		if !ok {
 			skipped++
 			continue
@@ -146,7 +146,7 @@ func importXrayDocument(raw json.RawMessage, group string, add func(profile)) in
 		return skipped
 	}
 	p := candidates[0]
-	if name := cleanLabel(doc.Remarks); name != "" {
+	if name := CleanLabel(doc.Remarks); name != "" {
 		p.Name = name
 	}
 	if balancer != "" {
@@ -154,7 +154,7 @@ func importXrayDocument(raw json.RawMessage, group string, add func(profile)) in
 		for i := range candidates {
 			members[i] = candidates[i].Outbound
 		}
-		p.Pool = &routePool{Fallback: fallbackIndex, Skipped: skipped, Members: members}
+		p.Pool = &RoutePool{Fallback: fallbackIndex, Skipped: skipped, Members: members}
 	}
 	add(p)
 	return skipped
