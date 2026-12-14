@@ -1,179 +1,14 @@
 package main
 
 import (
-	"cmp"
 	"fmt"
-	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
-type serverCollection struct {
-	id, name, suffix string
-	count            int
-}
-
-func (m *tuiModel) rebuildCollections() {
-	m.profileSearch, m.visibleProfiles = nil, nil
-	m.collections = serverCollections(m.profiles)
-}
-
-func serverCollections(profiles []profile) []serverCollection {
-	groups := []serverCollection{{name: "All servers", count: len(profiles)}}
-	positions := make(map[string]int)
-	names := make(map[string]int)
-	for _, p := range profiles {
-		if i, ok := positions[p.CollectionID]; ok {
-			groups[i].count++
-			continue
-		}
-		positions[p.CollectionID] = len(groups)
-		name := p.Group
-		if name == "" {
-			name = "Imported"
-		}
-		names[name]++
-		groups = append(groups, serverCollection{id: p.CollectionID, name: name, count: 1})
-	}
-	slices.SortFunc(groups[1:], func(a, b serverCollection) int {
-		if order := cmp.Compare(a.name, b.name); order != 0 {
-			return order
-		}
-		return cmp.Compare(a.id, b.id)
-	})
-	ordinal := 0
-	for i := 1; i < len(groups); i++ {
-		group := &groups[i]
-		if i == 1 || group.name != groups[i-1].name {
-			ordinal = 0
-		}
-		ordinal++
-		if names[group.name] > 1 {
-			group.suffix = fmt.Sprintf(" · %d", ordinal)
-		}
-	}
-	return groups
-}
-
-func (m tuiModel) collectionIndex() int {
-	return max(0, slices.IndexFunc(m.collections, func(group serverCollection) bool { return group.id == m.collection }))
-}
-
-func (m *tuiModel) rememberCollectionFocus() {
-	visible := m.filtered()
-	if m.filter != "" || m.cursor >= len(visible) {
-		return
-	}
-	if m.collectionFocus == nil {
-		m.collectionFocus = make(map[string]string)
-	}
-	m.collectionFocus[m.collection] = visible[m.cursor].ID
-}
-
-func (m *tuiModel) selectCollection(id string) {
-	if id != m.collection {
-		m.rememberCollectionFocus()
-	}
-	m.collection, m.cursor = id, 0
-	m.rebuildProfileFilter()
-	if m.filter == "" {
-		if previous := m.collectionFocus[id]; previous != "" {
-			m.cursor = max(0, slices.IndexFunc(m.filtered(), func(p profile) bool { return p.ID == previous }))
-		}
-	}
-}
-
-func (m *tuiModel) cycleCollection(backward bool) {
-	if len(m.collections) < 2 {
-		return
-	}
-	step := 1
-	if backward {
-		step = -1
-	}
-	count := len(m.collections)
-	next := (m.collectionIndex() + step + count) % count
-	m.selectCollection(m.collections[next].id)
-}
-
-func (m *tuiModel) moveCollection(key string) {
-	if len(m.collections) == 0 {
-		return
-	}
-	current := m.collectionIndex()
-	last := len(m.collections) - 1
-	next := current
-	switch key {
-	case "home":
-		next = 0
-	case "end":
-		next = last
-	case "up", "k":
-		next = max(0, current-1)
-	case "down", "j":
-		next = min(last, current+1)
-	case "pgup":
-		rows, _ := m.serverRows(len(m.sessionNotes()))
-		next = max(0, current-rows)
-	case "pgdown":
-		rows, _ := m.serverRows(len(m.sessionNotes()))
-		next = min(last, current+rows)
-	}
-	if next != current {
-		m.selectCollection(m.collections[next].id)
-	}
-}
-
-func (m *tuiModel) toggleHTTPSort() {
-	if batch := m.httpBatch; batch != nil {
-		batch.sortByHTTP = !batch.sortByHTTP
-		return
-	}
-	m.applyHTTPSort(!m.sortByHTTP)
-}
-
-func (m *tuiModel) applyHTTPSort(enabled bool) {
-	if !enabled && !m.sortByHTTP {
-		return
-	}
-	m.rebuildKeepingSelection(m.filter, enabled)
-}
-
-func (m *tuiModel) sortHTTPProfiles() {
-	check := func(id string) profileHTTPCheck {
-		if batch := m.httpBatch; batch != nil {
-			// A filter or collection change can rebuild the list mid-check.
-			if previous, ok := batch.previous[id]; ok {
-				return previous
-			}
-		}
-		return m.httpChecks[id]
-	}
-	slices.SortStableFunc(m.visibleProfiles, func(a, b profile) int {
-		first, second := check(a.ID), check(b.ID)
-		if order := cmp.Compare(httpSortRank(first), httpSortRank(second)); order != 0 {
-			return order
-		}
-		if first.ok {
-			return cmp.Compare(first.milliseconds, second.milliseconds)
-		}
-		return 0
-	})
-}
-
-func httpSortRank(check profileHTTPCheck) int {
-	if check.ok {
-		return 0
-	}
-	if check.label == "" || check.label == httpCheckPending {
-		return 1
-	}
-	return 2
-}
-
-func (m tuiModel) serverRows(notes int) (rows int, raised bool) {
+func (m tuiViewport) serverRows(notes int) (rows int, raised bool) {
 	raised = m.width >= 72 && m.height >= max(23, notes+19)
 	rows = m.height - notes - 16
 	if raised {
@@ -377,7 +212,7 @@ func profileDisplayName(p profile) string {
 	return "Unnamed server"
 }
 
-func (m tuiModel) serverDetailsLines(width int) []string {
+func (m tuiLibrary) serverDetailsLines(width int) []string {
 	profiles := m.filtered()
 	if len(profiles) == 0 {
 		return nil
@@ -421,18 +256,7 @@ func (m *tuiModel) moveServerDetails(key string) {
 		panelWidth := min(98, m.width-2)
 		rows := max(1, m.height-len(m.sessionNotes())-12)
 		end := max(0, len(m.serverDetailsLines(max(1, panelWidth-10)))-rows)
-		switch key {
-		case "home":
-			m.detailOffset = 0
-		case "end":
-			m.detailOffset = end
-		case "pgup":
-			m.detailOffset = max(0, m.detailOffset-rows)
-		case "pgdown":
-			m.detailOffset = min(end, m.detailOffset+rows)
-		default:
-			m.detailOffset = min(end, m.detailOffset+1)
-		}
+		m.detailOffset = nextRow(key, m.detailOffset, end, rows)
 	}
 }
 

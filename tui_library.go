@@ -65,7 +65,7 @@ func appendInput(value, text string, limit int) string {
 	return value + extra.String()
 }
 
-func (m *tuiModel) openImport(manual bool) {
+func (m *tuiLibrary) openImport(manual bool) {
 	if !m.libraryBusy {
 		m.serverDetails = false
 		m.subscription = &subscriptionInput{manual: manual}
@@ -73,7 +73,7 @@ func (m *tuiModel) openImport(manual bool) {
 	}
 }
 
-func (m *tuiModel) handleLibraryPaste(text string) {
+func (m *tuiLibrary) handleLibraryPaste(text string) {
 	link := strings.TrimSpace(text)
 	manual := strings.HasPrefix(link, "vless://")
 	if manual || strings.HasPrefix(link, "https://") || strings.HasPrefix(link, "http://") {
@@ -95,7 +95,7 @@ func (m *tuiModel) handleLibraryPaste(text string) {
 	}
 }
 
-func (m *tuiModel) editSubscriptionPaste(text string) {
+func (m *tuiLibrary) editSubscriptionPaste(text string) {
 	if m.libraryBusy {
 		return
 	}
@@ -142,45 +142,49 @@ func (m *tuiModel) handleSubscriptionKey(key tea.KeyPressMsg) tea.Cmd {
 			*field = (*field)[:len(*field)-size]
 		}
 	case "enter":
-		address := strings.TrimSpace(form.address)
-		if address == "" {
-			m.libraryNote = "Paste a link first"
-			return nil
-		}
-		ctx, cfg, directory := m.ctx, m.config, m.directory
-		if form.manual {
-			return m.libraryTask("Adding VLESS profile…", func() libraryResult {
-				p, err := library.ImportManualVLESS(ctx, directory, address)
-				if err != nil {
-					return libraryResult{err: err}
-				}
-				result := readLibraryResult(directory, library.ImportResult{Group: p.Group, Profiles: 1, CollectionID: p.CollectionID})
-				result.focusProfile = p.ID
-				result.note = p.Group + " · " + p.Name
-				return result
-			})
-		}
-		group := library.CleanLabel(form.name)
-		hwid := strings.TrimSpace(form.hwid)
-		if hwid != "" && !deviceID.MatchString(hwid) {
-			m.libraryNote = "Enter a valid Remnawave device ID or leave it empty"
-			return nil
-		}
-		return m.libraryTask("Importing subscription…", func() libraryResult {
-			result, err := library.ImportSubscription(ctx, directory, address, library.ImportOptions{
-				Group: group, HWID: hwid, UserAgent: cfg.UserAgent, Named: group != "", AddOnly: true,
-			})
-			if err != nil {
-				return libraryResult{err: err}
-			}
-			return readLibraryResult(directory, result)
-		})
+		return m.submitImport(form)
 	default:
 		m.editSubscriptionPaste(key.Key().Text)
 		return nil
 	}
 	m.subscription = &form
 	return nil
+}
+
+func (m *tuiModel) submitImport(form subscriptionInput) tea.Cmd {
+	address := strings.TrimSpace(form.address)
+	if address == "" {
+		m.libraryNote = "Paste a link first"
+		return nil
+	}
+	ctx, cfg, directory := m.ctx, m.config, m.directory
+	if form.manual {
+		return m.libraryTask("Adding VLESS profile…", func() libraryResult {
+			p, err := library.ImportManualVLESS(ctx, directory, address)
+			if err != nil {
+				return libraryResult{err: err}
+			}
+			result := readLibraryResult(directory, library.ImportResult{Group: p.Group, Profiles: 1, CollectionID: p.CollectionID})
+			result.focusProfile = p.ID
+			result.note = p.Group + " · " + p.Name
+			return result
+		})
+	}
+	group := library.CleanLabel(form.name)
+	hwid := strings.TrimSpace(form.hwid)
+	if hwid != "" && !deviceID.MatchString(hwid) {
+		m.libraryNote = "Enter a valid Remnawave device ID or leave it empty"
+		return nil
+	}
+	return m.libraryTask("Importing subscription…", func() libraryResult {
+		result, err := library.ImportSubscription(ctx, directory, address, library.ImportOptions{
+			Group: group, HWID: hwid, UserAgent: cfg.UserAgent, Named: group != "", AddOnly: true,
+		})
+		if err != nil {
+			return libraryResult{err: err}
+		}
+		return readLibraryResult(directory, result)
+	})
 }
 
 func (m *tuiModel) refreshSelectedCollection() tea.Cmd {
@@ -232,13 +236,9 @@ func readLibraryResult(directory string, result library.ImportResult) libraryRes
 
 func (m *tuiModel) libraryTask(note string, run func() libraryResult) tea.Cmd {
 	m.libraryBusy, m.libraryNote = true, note
-	workers, ctx := m.workers, m.ctx
+	ctx := m.ctx
 	results := make(chan libraryResult, 1)
-	workers.Add(1)
-	go func() {
-		defer workers.Done()
-		results <- run()
-	}()
+	m.workers.Go(func() { results <- run() })
 	return func() tea.Msg {
 		select {
 		case <-ctx.Done():
@@ -249,7 +249,7 @@ func (m *tuiModel) libraryTask(note string, run func() libraryResult) tea.Cmd {
 	}
 }
 
-func (m *tuiModel) finishLibraryChange(result libraryResult) {
+func (m *tuiLibrary) finishLibraryChange(result libraryResult) {
 	m.libraryBusy = false
 	if result.err != nil {
 		if !errors.Is(result.err, context.Canceled) {

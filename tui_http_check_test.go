@@ -19,7 +19,9 @@ import (
 )
 
 func TestHTTPCheckDetailsShowOnlyLatencyOnSuccess(t *testing.T) {
-	m := tuiModel{profiles: []profile{{ID: "de"}}, httpChecks: make(map[string]profileHTTPCheck)}
+	m := tuiModel{
+		tuiLibrary: tuiLibrary{profiles: []profile{{ID: "de"}}, httpChecks: make(map[string]profileHTTPCheck)},
+	}
 	for _, status := range []int{200, 204} {
 		m.httpChecks["de"] = httpCheckOutcome("de", httpProbeResult{status: status, elapsed: 74 * time.Millisecond})
 		lines := m.serverDetailsLines(48)
@@ -124,15 +126,18 @@ func TestHTTPCheckSelectedProfiles(t *testing.T) {
 	blocked := []byte(`{"protocol":"blackhole"}`)
 	invalid := []byte(`{"protocol":"invalid-oretrace-fixture"}`)
 	m := tuiModel{
-		ctx: ctx, workers: &workers, width: 108, height: 28, state: sessionEvent{State: offline},
-		config: settings{Xray: xray, ProbeURL: server.URL + "/check"},
-		profiles: []profile{
-			{ID: "duplicate-a", Name: "Visible", Endpoint: sharedAddress, Outbound: direct, CollectionID: "one", Group: "One"},
-			{ID: "duplicate-b", Name: "Visible", Endpoint: sharedAddress, Outbound: blocked, CollectionID: "one", Group: "One"},
-			{ID: "invalid", Name: "Visible invalid", Endpoint: sharedAddress, Outbound: invalid, CollectionID: "one", Group: "One"},
-			{ID: "hidden", Name: "Excluded", Endpoint: sharedAddress, Outbound: direct, CollectionID: "one", Group: "One"},
-			{ID: "other", Name: "Visible", Endpoint: sharedAddress, Outbound: direct, CollectionID: "two", Group: "Two"},
+		ctx: ctx, workers: &workers, config: settings{Xray: xray, ProbeURL: server.URL + "/check"},
+		tuiLibrary: tuiLibrary{
+			profiles: []profile{
+				{ID: "duplicate-a", Name: "Visible", Endpoint: sharedAddress, Outbound: direct, CollectionID: "one", Group: "One"},
+				{ID: "duplicate-b", Name: "Visible", Endpoint: sharedAddress, Outbound: blocked, CollectionID: "one", Group: "One"},
+				{ID: "invalid", Name: "Visible invalid", Endpoint: sharedAddress, Outbound: invalid, CollectionID: "one", Group: "One"},
+				{ID: "hidden", Name: "Excluded", Endpoint: sharedAddress, Outbound: direct, CollectionID: "one", Group: "One"},
+				{ID: "other", Name: "Visible", Endpoint: sharedAddress, Outbound: direct, CollectionID: "two", Group: "Two"},
+			},
 		},
+		tuiSession:  tuiSession{state: sessionEvent{State: offline}},
+		tuiViewport: tuiViewport{width: 108, height: 28},
 	}
 	m.rebuildCollections()
 	m.selectCollection("one")
@@ -178,11 +183,13 @@ func TestHTTPCheckBatchAppliesBufferedResultsOnCancel(t *testing.T) {
 	defer cancel()
 	m := tuiModel{
 		ctx: ctx,
-		httpBatch: &httpCheckBatch{cancel: cancel, stream: stream, stopping: true, previous: map[string]profileHTTPCheck{
-			"success": {}, "failure": {}, "unfinished": previous,
-		}},
-		httpChecks: map[string]profileHTTPCheck{
-			"success": {label: httpCheckPending}, "failure": {label: httpCheckPending}, "unfinished": {label: httpCheckPending},
+		tuiLibrary: tuiLibrary{
+			httpBatch: &httpCheckBatch{cancel: cancel, stream: stream, stopping: true, previous: map[string]profileHTTPCheck{
+				"success": {}, "failure": {}, "unfinished": previous,
+			}},
+			httpChecks: map[string]profileHTTPCheck{
+				"success": {label: httpCheckPending}, "failure": {label: httpCheckPending}, "unfinished": {label: httpCheckPending},
+			},
 		},
 	}
 
@@ -204,18 +211,24 @@ func TestHTTPCheckBatchAppliesBufferedResultsOnCancel(t *testing.T) {
 }
 
 func TestHTTPSortHoldsRowsDuringBatchAndKeepsDuplicateSelected(t *testing.T) {
-	m := tuiModel{ctx: t.Context(), profiles: []profile{
-		{ID: "fra-a", Name: "Frankfurt", Endpoint: "first.example:443"},
-		{ID: "fra-b", Name: "Frankfurt", Endpoint: "second.example:443"},
-		{ID: "fra-c", Name: "Frankfurt", Endpoint: "third.example:443"},
-		{ID: "untested", Name: "Frankfurt"},
-		{ID: "error", Name: "Frankfurt"},
-	}, httpChecks: map[string]profileHTTPCheck{
-		"fra-a": {ok: true, milliseconds: 80, label: "80 ms"},
-		"fra-b": {ok: true, milliseconds: 40, label: "40 ms"},
-		"fra-c": {ok: true, milliseconds: 40, label: "40 ms"},
-		"error": {label: "HTTP 503"},
-	}}
+	m := tuiModel{
+		ctx: t.Context(),
+		tuiLibrary: tuiLibrary{
+			profiles: []profile{
+				{ID: "fra-a", Name: "Frankfurt", Endpoint: "first.example:443"},
+				{ID: "fra-b", Name: "Frankfurt", Endpoint: "second.example:443"},
+				{ID: "fra-c", Name: "Frankfurt", Endpoint: "third.example:443"},
+				{ID: "untested", Name: "Frankfurt"},
+				{ID: "error", Name: "Frankfurt"},
+			},
+			httpChecks: map[string]profileHTTPCheck{
+				"fra-a": {ok: true, milliseconds: 80, label: "80 ms"},
+				"fra-b": {ok: true, milliseconds: 40, label: "40 ms"},
+				"fra-c": {ok: true, milliseconds: 40, label: "40 ms"},
+				"error": {label: "HTTP 503"},
+			},
+		},
+	}
 	expectOrder := func(expected string) {
 		t.Helper()
 		var ids []string
@@ -244,8 +257,8 @@ func TestHTTPSortHoldsRowsDuringBatchAndKeepsDuplicateSelected(t *testing.T) {
 	expectOrder(oldOrder)
 	m.setProfileFilter("frankfurt")
 	expectOrder(oldOrder)
-	m.moveCursor("down")
-	m.moveCursor("down")
+	m.handleNavigation("down", 0)
+	m.handleNavigation("down", 0)
 	selected := m.filtered()[m.cursor]
 
 	m.handleHTTPCheck(httpCheckEvent{stream: results, done: true})
@@ -256,9 +269,15 @@ func TestHTTPSortHoldsRowsDuringBatchAndKeepsDuplicateSelected(t *testing.T) {
 }
 
 func TestHTTPSortingRequestedDuringPingIsAppliedAfterBatch(t *testing.T) {
-	m := tuiModel{ctx: t.Context(), profiles: []profile{
-		{ID: "first", Name: "Duplicate"}, {ID: "second", Name: "Duplicate"},
-	}, httpChecks: make(map[string]profileHTTPCheck)}
+	m := tuiModel{
+		ctx: t.Context(),
+		tuiLibrary: tuiLibrary{
+			profiles: []profile{
+				{ID: "first", Name: "Duplicate"}, {ID: "second", Name: "Duplicate"},
+			},
+			httpChecks: make(map[string]profileHTTPCheck),
+		},
+	}
 	stream := make(chan profileHTTPCheck)
 	m.httpBatch = &httpCheckBatch{cancel: func() {}, stream: stream, previous: map[string]profileHTTPCheck{"first": {}, "second": {}}}
 	m.toggleHTTPSort()

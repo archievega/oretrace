@@ -322,7 +322,11 @@ while true; do sleep 0.05; done
 }
 
 func TestTrayStatusDoesNotMoveSelection(t *testing.T) {
-	m := tuiModel{tray: &trayView{}, config: settings{tun: true}, profiles: []profile{{ID: "de", Name: "DE"}, {ID: "fi", Name: "FI"}}, cursor: 1, home: true, width: 100, height: 26}
+	m := tuiModel{
+		tray: &trayView{}, config: settings{tun: true},
+		tuiLibrary:  tuiLibrary{profiles: []profile{{ID: "de", Name: "DE"}, {ID: "fi", Name: "FI"}}, cursor: 1, home: true},
+		tuiViewport: tuiViewport{width: 100, height: 26},
+	}
 	m.rebuildCollections()
 	m.applyTray(traySnapshot{Active: trayProfile{"de", "DE"}, Event: sessionEvent{State: online}})
 	if !m.hasSession() || m.current.ID != "de" || m.cursor != 1 || m.cancel != nil || !m.animatePortal() {

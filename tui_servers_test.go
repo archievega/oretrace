@@ -14,7 +14,11 @@ import (
 )
 
 func TestGrotHomeAndRussianShortcuts(t *testing.T) {
-	m := tuiModel{home: true, width: 38, height: 18, monochrome: true, state: sessionEvent{State: offline}}
+	m := tuiModel{
+		tuiLibrary:  tuiLibrary{home: true},
+		tuiSession:  tuiSession{state: sessionEvent{State: offline}},
+		tuiViewport: tuiViewport{width: 38, height: 18, monochrome: true},
+	}
 	visible := ansi.Strip(m.View().Content)
 	if !strings.Contains(visible, "Inventory") || !strings.Contains(visible, "Portal") || strings.Count(visible, "\n")+1 > m.height {
 		t.Fatalf("home did not fit or did not show the portal at %d × %d", m.width, m.height)
@@ -77,7 +81,11 @@ func TestServerLibraryImportsVLESSAndKeepsCollectionFocus(t *testing.T) {
 	}
 	var workers sync.WaitGroup
 	defer workers.Wait()
-	m := tuiModel{ctx: t.Context(), directory: directory, workers: &workers, profiles: profiles, width: 90, height: 24}
+	m := tuiModel{
+		ctx: t.Context(), directory: directory, workers: &workers,
+		tuiLibrary:  tuiLibrary{profiles: profiles},
+		tuiViewport: tuiViewport{width: 90, height: 24},
+	}
 	m.rebuildCollections()
 	m.search = true
 	next, _ := m.Update(tea.PasteMsg{Content: link})
@@ -117,7 +125,11 @@ func TestServerLibraryDenseResults(t *testing.T) {
 		profiles[i] = profile{ID: fmt.Sprintf("%08x%08x", i, i+1), Name: duplicateLabel,
 			Endpoint: fmt.Sprintf("edge-%03d.example:443", i), Group: "Provider", CollectionID: "one"}
 	}
-	m := tuiModel{profiles: profiles, width: 108, height: 28, state: sessionEvent{State: offline}}
+	m := tuiModel{
+		tuiLibrary:  tuiLibrary{profiles: profiles},
+		tuiSession:  tuiSession{state: sessionEvent{State: offline}},
+		tuiViewport: tuiViewport{width: 108, height: 28},
+	}
 	m.rebuildCollections()
 	m.selectCollection("one")
 	visible := ansi.Strip(m.View().Content)
@@ -163,7 +175,9 @@ func TestServerLibraryDenseResults(t *testing.T) {
 }
 
 func TestRefreshingLibraryInvalidatesProfileSearch(t *testing.T) {
-	m := tuiModel{profiles: []profile{{ID: "saved", Name: "old-name"}}}
+	m := tuiModel{
+		tuiLibrary: tuiLibrary{profiles: []profile{{ID: "saved", Name: "old-name"}}},
+	}
 	m.rebuildCollections()
 	m.setProfileFilter("old")
 	if len(m.filtered()) != 1 {
@@ -180,7 +194,9 @@ func TestRefreshingLibraryInvalidatesProfileSearch(t *testing.T) {
 }
 
 func TestHomePreservesSelectionWhenLeavingSearch(t *testing.T) {
-	m := tuiModel{profiles: []profile{{ID: "de", Name: "DE"}, {ID: "fi", Name: "FI"}}, cursor: 1}
+	m := tuiModel{
+		tuiLibrary: tuiLibrary{profiles: []profile{{ID: "de", Name: "DE"}, {ID: "fi", Name: "FI"}}, cursor: 1},
+	}
 	m.rebuildCollections()
 	press := func(code rune) {
 		t.Helper()
@@ -207,8 +223,10 @@ func TestHomePreservesSelectionWhenLeavingSearch(t *testing.T) {
 
 func TestHomeShowsSwitchOutcomeOverOldPing(t *testing.T) {
 	de := profile{ID: "de", Name: "DE"}
-	m := tuiModel{home: true, state: sessionEvent{online, "HTTP 204"}, current: &de, cancel: func() {},
-		profiles: []profile{de}, httpNote: "HTTP ping · 1/2 OK", switchNote: "Could not switch to FI"}
+	m := tuiModel{
+		tuiLibrary: tuiLibrary{home: true, profiles: []profile{de}, httpNote: "HTTP ping · 1/2 OK"},
+		tuiSession: tuiSession{state: sessionEvent{online, "HTTP 204"}, current: &de, cancel: func() {}, switchNote: "Could not switch to FI"},
+	}
 	for _, size := range [][2]int{{38, 18}, {80, 24}, {100, 28}} {
 		m.width, m.height = size[0], size[1]
 		content := ansi.Strip(m.View().Content)
@@ -219,7 +237,9 @@ func TestHomeShowsSwitchOutcomeOverOldPing(t *testing.T) {
 }
 
 func TestRefreshExitsMissingServerDetails(t *testing.T) {
-	m := tuiModel{profiles: []profile{{ID: "de", Name: "DE"}}, serverDetails: true}
+	m := tuiModel{
+		tuiLibrary: tuiLibrary{profiles: []profile{{ID: "de", Name: "DE"}}, serverDetails: true},
+	}
 	m.setProfileFilter("de")
 	m.finishLibraryChange(libraryResult{profiles: []profile{{ID: "fi", Name: "FI"}}})
 	if m.serverDetails {
@@ -231,7 +251,11 @@ func TestTUIProxyModeRequiresExplicitDisconnectedToggle(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("macOS proxy")
 	}
-	m := tuiModel{home: true, width: 120, height: 26, state: sessionEvent{State: offline}}
+	m := tuiModel{
+		tuiLibrary:  tuiLibrary{home: true},
+		tuiSession:  tuiSession{state: sessionEvent{State: offline}},
+		tuiViewport: tuiViewport{width: 120, height: 26},
+	}
 	toggle := func(r rune) { m.handleKey(tea.KeyPressMsg{Code: r, Text: string(r)}) }
 	toggle('ь')
 	if !m.config.systemProxy || m.cancel != nil || !strings.Contains(m.View().Content, "macOS proxy") {

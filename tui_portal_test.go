@@ -16,7 +16,12 @@ func TestHomePortalLoops(t *testing.T) {
 		for _, mono := range []bool{false, true} {
 			for _, state := range []sessionState{tunChecking, online} {
 				t.Run(fmt.Sprintf("%dx%d/mono=%t/%s", size[0], size[1], mono, state), func(t *testing.T) {
-					m := tuiModel{home: true, width: size[0], height: size[1], monochrome: mono, state: sessionEvent{State: state}, config: settings{Accent: "#52E4B0", tun: true}}
+					m := tuiModel{
+						config:      settings{Accent: "#52E4B0", tun: true},
+						tuiLibrary:  tuiLibrary{home: true},
+						tuiSession:  tuiSession{state: sessionEvent{State: state}},
+						tuiViewport: tuiViewport{width: size[0], height: size[1], monochrome: mono},
+					}
 					first := m.View().Content
 					frames := map[string]bool{}
 					for range portalFrames {
@@ -47,7 +52,11 @@ func TestHomePortalLoops(t *testing.T) {
 }
 
 func TestHomePortalTimer(t *testing.T) {
-	m := tuiModel{home: true, width: 100, height: 26, state: sessionEvent{State: online}}
+	m := tuiModel{
+		tuiLibrary:  tuiLibrary{home: true},
+		tuiSession:  tuiSession{state: sessionEvent{State: online}},
+		tuiViewport: tuiViewport{width: 100, height: 26},
+	}
 	step := func(msg tea.Msg) tea.Cmd {
 		next, cmd := m.Update(msg)
 		m = next.(tuiModel)
@@ -82,7 +91,12 @@ func TestHomePortalTimer(t *testing.T) {
 }
 
 func TestPortalKeepsGrotPlacement(t *testing.T) {
-	m := tuiModel{home: true, width: 100, height: 26, cellWidth: 9, cellHeight: 18, menuAssets: &grotMenuAssets{}, config: settings{Accent: "#52E4B0"}, state: sessionEvent{State: online}}
+	m := tuiModel{
+		config:      settings{Accent: "#52E4B0"},
+		tuiLibrary:  tuiLibrary{home: true},
+		tuiSession:  tuiSession{state: sessionEvent{State: online}},
+		tuiViewport: tuiViewport{width: 100, height: 26, cellWidth: 9, cellHeight: 18, menuAssets: &grotMenuAssets{}},
+	}
 	m, _ = m.withGrotMenu(nil)
 	m.menuPlacement, m.menuInFlight = m.menuDesired, false
 	m, _ = m.withGrotMenu(nil)

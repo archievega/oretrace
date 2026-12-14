@@ -104,8 +104,14 @@ func TestTUICandidateFailureKeepsActiveProfile(t *testing.T) {
 	de, fi := profile{ID: "de", Name: "DE"}, profile{ID: "fi", Name: "FI"}
 	events := make(chan socksSwitchEvent)
 	m := tuiModel{
-		current: &de, pending: &fi, sessionStream: events, switchRequests: make(chan profile, 1),
-		state: sessionEvent{State: online}, width: 80, height: 24,
+		tuiSession: tuiSession{
+			current:        &de,
+			pending:        &fi,
+			sessionStream:  events,
+			switchRequests: make(chan profile, 1),
+			state:          sessionEvent{State: online},
+		},
+		tuiViewport: tuiViewport{width: 80, height: 24},
 	}
 	if !strings.Contains(m.View().Content, "Checking candidate: FI") {
 		t.Fatal("candidate is missing from the view")
@@ -393,9 +399,13 @@ func TestSOCKSHandoffTimesOutCandidateWithoutCurrentProof(t *testing.T) {
 func TestTUIStopsQueuedSwitchOnProxyRollbackFailure(t *testing.T) {
 	de, fi := profile{ID: "de"}, profile{ID: "fi"}
 	events := make(chan socksSwitchEvent)
-	m := tuiModel{ctx: t.Context(), workers: new(sync.WaitGroup), profiles: []profile{de, fi},
-		current: &de, pending: &fi, sessionStream: events, cancel: func() {},
-		config: settings{systemProxy: true, ProxyHelper: "/nonexistent/oretrace-test"}, state: sessionEvent{State: stopping}}
+	m := tuiModel{
+		ctx:        t.Context(),
+		workers:    new(sync.WaitGroup),
+		config:     settings{systemProxy: true, ProxyHelper: "/nonexistent/oretrace-test"},
+		tuiLibrary: tuiLibrary{profiles: []profile{de, fi}},
+		tuiSession: tuiSession{current: &de, pending: &fi, sessionStream: events, cancel: func() {}, state: sessionEvent{State: stopping}},
+	}
 	const failure = "system proxy rollback needs attention"
 	next, cmd := m.Update(tuiSessionEvent{event: socksSwitchEvent{status: sessionEvent{failed, failure}}, events: events})
 	m = next.(tuiModel)

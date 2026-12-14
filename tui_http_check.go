@@ -125,6 +125,14 @@ func (m *tuiModel) handleHTTPCheck(event httpCheckEvent) tea.Cmd {
 	if batch == nil || event.stream != batch.stream {
 		return nil
 	}
+	m.applyHTTPCheck(batch, event)
+	if event.done {
+		return nil
+	}
+	return readHTTPCheck(m.ctx, batch.stream)
+}
+
+func (m *tuiLibrary) applyHTTPCheck(batch *httpCheckBatch, event httpCheckEvent) {
 	for _, result := range event.results {
 		batch.finished++
 		if result.ok {
@@ -132,32 +140,31 @@ func (m *tuiModel) handleHTTPCheck(event httpCheckEvent) tea.Cmd {
 		}
 		m.httpChecks[result.id] = result
 	}
-	if event.done {
-		batch.cancel()
-		m.httpBatch = nil
-		if batch.stopping {
-			for id, previous := range batch.previous {
-				if m.httpChecks[id].label != httpCheckPending {
-					continue
-				}
-				if previous.label == "" {
-					delete(m.httpChecks, id)
-				} else {
-					m.httpChecks[id] = previous
-				}
-			}
-			m.httpNote = fmt.Sprintf("HTTP ping canceled · %d/%d checked", batch.finished, len(batch.previous))
-		} else {
-			m.httpNote = fmt.Sprintf("HTTP ping · %d/%d OK", batch.passed, len(batch.previous))
-		}
-		m.httpNote += batch.scope
-		m.applyHTTPSort(batch.sortByHTTP)
-		return nil
+	if !event.done {
+		return
 	}
-	return readHTTPCheck(m.ctx, batch.stream)
+	batch.cancel()
+	m.httpBatch = nil
+	if batch.stopping {
+		for id, previous := range batch.previous {
+			if m.httpChecks[id].label != httpCheckPending {
+				continue
+			}
+			if previous.label == "" {
+				delete(m.httpChecks, id)
+			} else {
+				m.httpChecks[id] = previous
+			}
+		}
+		m.httpNote = fmt.Sprintf("HTTP ping canceled · %d/%d checked", batch.finished, len(batch.previous))
+	} else {
+		m.httpNote = fmt.Sprintf("HTTP ping · %d/%d OK", batch.passed, len(batch.previous))
+	}
+	m.httpNote += batch.scope
+	m.applyHTTPSort(batch.sortByHTTP)
 }
 
-func (m tuiModel) httpCheckStatus() string {
+func (m tuiLibrary) httpCheckStatus() string {
 	if batch := m.httpBatch; batch != nil {
 		if batch.stopping {
 			return "Stopping HTTP ping…"

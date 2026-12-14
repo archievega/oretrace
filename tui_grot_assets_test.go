@@ -28,7 +28,9 @@ func TestGrotMovesExistingButtonPlacement(t *testing.T) {
 }
 
 func TestGrotKeepsTextControlsUntilResizeSettles(t *testing.T) {
-	m := tuiModel{menuAssets: &grotMenuAssets{}, width: 108, height: 32, cellWidth: 9, cellHeight: 18}
+	m := tuiModel{
+		tuiViewport: tuiViewport{menuAssets: &grotMenuAssets{}, width: 108, height: 32, cellWidth: 9, cellHeight: 18},
+	}
 	m, _ = m.withGrotMenu(nil)
 	m.menuPlacement, m.menuInFlight = m.menuDesired, false
 
@@ -54,7 +56,9 @@ func TestGrotKeepsTextControlsUntilResizeSettles(t *testing.T) {
 
 func TestGrotDiscardsPreparedFrameAfterResize(t *testing.T) {
 	assets := &grotMenuAssets{backdrop: image.NewNRGBA(image.Rect(0, 0, 2, 2))}
-	m := tuiModel{menuAssets: assets, width: 54, height: 24, cellWidth: 1, cellHeight: 1, menuInFlight: true}
+	m := tuiModel{
+		tuiViewport: tuiViewport{menuAssets: assets, width: 54, height: 24, cellWidth: 1, cellHeight: 1, menuInFlight: true},
+	}
 	m, _ = m.withGrotMenu(nil)
 	latest := m.menuDesired
 	stale := latest
@@ -128,7 +132,11 @@ func TestGrotButtonRetainsAtlasPixels(t *testing.T) {
 func TestPortalKeepsButtonCenterOnHTTPUpdate(t *testing.T) {
 	p := profile{ID: "de", Name: "🇩🇪 Германия 3", Group: "🎄 EXAMPLE VPN 🎄"}
 	for _, h := range []int{24, 26, 28, 32} {
-		m := tuiModel{home: true, width: 120, height: h, config: settings{Accent: "#52E4B0"}, profiles: []profile{p}}
+		m := tuiModel{
+			config:      settings{Accent: "#52E4B0"},
+			tuiLibrary:  tuiLibrary{home: true, profiles: []profile{p}},
+			tuiViewport: tuiViewport{width: 120, height: h},
+		}
 		before := grotMenuPlacement{cellWidth: 19, cellHeight: 42}
 		m.grotView(&before)
 		m.current = &p

@@ -31,7 +31,12 @@ import (
 )
 
 func TestTUNChoiceAndPortal(t *testing.T) {
-	m := tuiModel{home: true, width: 120, height: 26, state: sessionEvent{State: offline}, config: settings{systemProxy: true}}
+	m := tuiModel{
+		config:      settings{systemProxy: true},
+		tuiLibrary:  tuiLibrary{home: true},
+		tuiSession:  tuiSession{state: sessionEvent{State: offline}},
+		tuiViewport: tuiViewport{width: 120, height: 26},
+	}
 	m.handleKey(tea.KeyPressMsg{Code: 'е', Text: "е"})
 	if m.config.systemProxy || !m.config.tun || m.cancel != nil || !strings.Contains(m.View().Content, "Portal · TUN") {
 		t.Fatal("Russian T did not select TUN")
