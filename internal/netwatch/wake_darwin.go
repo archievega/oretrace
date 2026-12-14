@@ -2,6 +2,7 @@ package netwatch
 
 import (
 	"bytes"
+	"encoding/binary"
 	"fmt"
 	"slices"
 	"strings"
@@ -35,7 +36,7 @@ func NewPathReader() func() (Path, bool) {
 }
 
 // The monitor serializes calls to this reader. Fetch returns a fresh snapshot
-// on each call, allowing an identical table to reuse the previous parse.
+// on each call, even when only traffic counters changed.
 func cacheNetworkPath(fetch func() ([]byte, error)) func() (Path, bool) {
 	var previous []byte
 	var current Path
@@ -45,7 +46,7 @@ func cacheNetworkPath(fetch func() ([]byte, error)) func() (Path, bool) {
 		if err != nil {
 			return Path{}, false
 		}
-		if cached && bytes.Equal(raw, previous) {
+		if cached && samePathTable(raw, previous) {
 			return current, true
 		}
 		messages, err := route.ParseRIB(route.RIBTypeRoute, raw)
@@ -57,12 +58,51 @@ func cacheNetworkPath(fetch func() ([]byte, error)) func() (Path, bool) {
 	}
 }
 
+const pathFlags = unix.RTF_UP | unix.RTF_REJECT | unix.RTF_BLACKHOLE | unix.RTF_HOST | unix.RTF_IFSCOPE
+
+// Darwin RTM_GET records include per-route usage and packet counters.
+// Only reuse the last successful parse if every record still has the same
+// framing, interface, path flags, address mask and complete sockaddr payload.
+// Unrecognized records, truncation or changed routes take the normal parser.
+func samePathTable(a, b []byte) bool {
+	if bytes.Equal(a, b) {
+		return true
+	}
+	if len(a) != len(b) {
+		return false
+	}
+	// Darwin struct rt_msghdr, same offsets as x/net/route.parseRouteMessage.
+	const (
+		flags  = 8
+		addrs  = 12
+		header = unix.SizeofRtMsghdr
+	)
+	for len(a) > 0 {
+		if len(a) < header || a[2] != unix.RTM_VERSION || a[3] != unix.RTM_GET || !bytes.Equal(a[:flags], b[:flags]) {
+			return false
+		}
+		n := int(binary.NativeEndian.Uint16(a))
+		if n < header || n > len(a) {
+			return false
+		}
+		if !bytes.Equal(a[addrs:addrs+4], b[addrs:addrs+4]) || !bytes.Equal(a[header:n], b[header:n]) {
+			return false
+		}
+		diff := binary.NativeEndian.Uint32(a[flags:]) ^ binary.NativeEndian.Uint32(b[flags:])
+		if diff&pathFlags != 0 {
+			return false
+		}
+		a, b = a[n:], b[n:]
+	}
+	return true
+}
+
 func defaultNetworkPath(messages []route.Message) Path {
 	var defaults []string
 	var path Path
 	for _, message := range messages {
 		entry, ok := message.(*route.RouteMessage)
-		if !ok || entry.Flags&unix.RTF_UP == 0 || entry.Flags&(unix.RTF_REJECT|unix.RTF_BLACKHOLE|unix.RTF_HOST|unix.RTF_IFSCOPE) != 0 ||
+		if !ok || entry.Flags&pathFlags != unix.RTF_UP ||
 			len(entry.Addrs) <= unix.RTAX_DST || !ZeroRouteAddress(entry.Addrs[unix.RTAX_DST]) {
 			continue
 		}
